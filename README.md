@@ -1,4 +1,4 @@
-Balance app
+#Balance
 
 **A low-stimulation weekly planner that adapts my workload to the energy I actually have that day, not to the energy a productivity app assumes I have.**
 
