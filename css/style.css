@@ -415,46 +415,77 @@ input[type="range"] {
 .modal-header h3 { margin: 0; font-size: 1.1rem; }
 .modal-close { font-size: 1.2rem; cursor: pointer; opacity: 0.5; padding: 5px; }
 
+/* En la computadora la app se ve con ancho de celular, centrada */
+.app-container { max-width: 480px; margin: 0 auto; }
+.bottom-nav { max-width: 480px; left: 50%; transform: translateX(-50%); }
+.modal-card { max-width: 440px; }
+
+/* Botón de solo texto en grafito (mismo lenguaje que "Log in" o "MENU OPTIONS") */
+.text-btn {
+    background: transparent; border: none; padding: 6px 0; cursor: pointer;
+    color: var(--color-grafito); font-family: 'Nunito', sans-serif;
+    font-size: 0.8rem; font-weight: 700; letter-spacing: 1px;
+}
+.text-btn:hover { opacity: 0.7; }
+
 /* Selector de semana */
-.week-nav { display: flex; justify-content: space-between; align-items: center; margin: 5px 0 20px 0; }
+.week-nav { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 15px 0; }
 .week-nav button {
-    background: transparent; border: none; font-size: 1.8rem; color: var(--color-grafito);
-    cursor: pointer; padding: 0 15px; opacity: 0.6;
+    background: transparent; border: none; font-size: 2.2rem; line-height: 1; color: var(--color-grafito);
+    cursor: pointer; padding: 0 10px; font-family: 'Nunito', sans-serif; font-weight: 300;
 }
 
-.review-card {
-    border: 1px dashed var(--color-grafito); border-radius: 12px; padding: 12px;
-    font-size: 0.9rem; cursor: pointer; margin-bottom: 20px;
-}
+/* Días: los que tienen actividades se ven más fuertes */
+.task-day.has-tasks { opacity: 0.75; }
+.task-day.active { opacity: 1; }
+.task-day-date { font-weight: 600; opacity: 0.55; letter-spacing: 1px; margin-left: 6px; font-size: 0.85rem; }
 
-/* Actividad de la agenda: 2 renglones */
-.sub-task-item { border-bottom: 1px dashed rgba(74,74,74,0.4); padding: 8px 0; }
-.entry-line1 { display: flex; align-items: center; gap: 8px; }
-.entry-line2 { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.entry-sub { font-size: 0.7rem; opacity: 0.5; margin: 2px 0 0 0; }
-.entry-time {
-    border: none; border-bottom: 1px solid rgba(74,74,74,0.4); background: transparent;
-    font-family: 'Nunito', sans-serif; font-size: 0.95rem; font-weight: 700; color: var(--color-grafito); width: 80px;
+/* Actividad: un solo renglón limpio */
+.sub-task-item {
+    border-bottom: 1px dashed rgba(74,74,74,0.4); padding: 10px 0;
+    background: var(--color-lienzo); position: relative;
 }
-.entry-duration {
-    border: 1px solid rgba(74,74,74,0.3); border-radius: 4px; background: transparent;
-    font-family: 'Nunito', sans-serif; font-size: 0.75rem; color: var(--color-grafito); padding: 3px;
+.entry-row { display: flex; align-items: center; gap: 10px; }
+.drag-handle {
+    font-size: 1.15rem; opacity: 0.5; cursor: grab; padding: 8px 6px 8px 0;
+    touch-action: none; user-select: none; -webkit-user-select: none; letter-spacing: -2px;
 }
-.task-name { font-weight: 600; }
-.task-type-btn, .min-btn {
-    font-size: 0.65rem; padding: 4px 7px; border-radius: 4px; cursor: pointer;
-    border: 1px dashed var(--color-grafito); background: transparent; color: var(--color-grafito);
-    font-family: 'Nunito', sans-serif; font-weight: 700;
-}
-.task-type-btn.flex { background: rgba(41,128,185,0.1); color: #2980b9; border: 1px solid #2980b9; }
-.min-btn { opacity: 0.5; }
-.min-btn.on { opacity: 1; border-style: solid; }
-.entry-energy { font-size: 0.7rem; opacity: 0.6; }
+.entry-main { display: flex; align-items: center; gap: 8px; flex-grow: 1; cursor: pointer; min-width: 0; }
+.entry-time-text { font-weight: 700; font-size: 0.95rem; }
+.task-name { font-weight: 600; overflow-wrap: anywhere; }
+.entry-kind { font-size: 0.65rem; font-weight: 700; letter-spacing: 1px; opacity: 0.45; }
+.entry-kind.flex { opacity: 0.8; }
+.entry-sub { font-size: 0.72rem; opacity: 0.5; margin: 3px 0 0 32px; }
 
 /* ✔ vacío = pendiente; ✔ relleno = hecha */
-.sub-task-item .timer-play-btn { background: transparent; color: var(--color-grafito); border: 1.5px solid var(--color-grafito); }
+.sub-task-item .timer-play-btn {
+    background: transparent; color: var(--color-grafito); border: 1.5px solid var(--color-grafito);
+    flex-shrink: 0; width: 32px; height: 32px;
+}
 .sub-task-item.done .timer-play-btn { background: var(--color-grafito); color: var(--color-lienzo); }
-.sub-task-item.done .entry-line1, .sub-task-item.done .entry-sub { opacity: 0.4; }
+.sub-task-item.done .entry-main, .sub-task-item.done .entry-kind, .sub-task-item.done .entry-sub { opacity: 0.4; }
+
+/* Panel de edición (aparece al tocar una actividad) */
+.entry-editor {
+    margin: 10px 0 4px 32px; padding: 12px 0 0 0; border-top: 1px solid rgba(74,74,74,0.12);
+    display: flex; flex-direction: column; gap: 10px; font-size: 0.75rem; font-weight: 700; letter-spacing: 1px;
+}
+.entry-editor label { display: flex; justify-content: space-between; align-items: center; opacity: 0.85; }
+.entry-editor input, .entry-editor select {
+    border: none; border-bottom: 1.5px solid var(--color-grafito); background: transparent;
+    font-family: 'Nunito', sans-serif; font-size: 0.95rem; font-weight: 600; color: var(--color-grafito);
+    padding: 3px 0; min-width: 120px;
+}
+.editor-buttons { display: flex; gap: 22px; align-items: center; }
+.editor-buttons .text-toggle { font-size: 0.9rem; }
+.editor-buttons .text-toggle.active { transform: none; }
+
+/* Arrastre */
+.sub-task-item.dragging {
+    z-index: 50; opacity: 0.9; box-shadow: 0 6px 18px rgba(74,74,74,0.25); border-radius: 8px;
+}
+.sub-task-item.drop-above { box-shadow: inset 0 3px 0 var(--color-grafito); }
+.sub-task-item.drop-below { box-shadow: inset 0 -3px 0 var(--color-grafito); }
 
 /* Revisión semanal */
 .review-row {

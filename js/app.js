@@ -13,7 +13,7 @@
    - balance_weeks           revisión semanal, por semana: {"2026-12-07": {saturation, reviewedAt}}
    - balance_active_days     días laborales que se muestran
 ========================================= */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 
 /* =========================================
    0. UTILIDADES (fechas, guardar/leer, texto seguro)
@@ -430,11 +430,11 @@ function renderAgendaDays() {
         const li = document.createElement('li');
         li.className = 'task-item';
         li.innerHTML = `
-            <div class="task-day ${isOpen ? 'active' : ''}" onclick="toggleDay('${date}')">
+            <div class="task-day ${isOpen ? 'active' : ''} ${entries.length ? 'has-tasks' : ''}" onclick="toggleDay('${date}')">
                 ${weekday}${isToday ? ' · TODAY' : ''}
-                <span style="font-weight: 400; opacity: 0.7; letter-spacing: 0;">${shortDate(date)}${entries.length ? ' · ' + entries.length : ''}</span>
+                <span class="task-day-date">${shortDate(date).toUpperCase()}</span>
             </div>
-            <div class="daily-tasks-container ${isOpen ? 'expanded' : ''}">
+            <div class="daily-tasks-container ${isOpen ? 'expanded' : ''}" data-date="${date}">
                 ${entries.map(entryHTML).join('')}
                 <button class="add-task-btn" onclick="openTaskSelector('${date}')">+ Add Activity</button>
             </div>`;
@@ -442,35 +442,152 @@ function renderAgendaDays() {
     }
 }
 
+// Un renglón limpio por actividad. Los controles para editar solo aparecen al tocarla.
+let expandedEntry = null; // id de la actividad abierta para editar
+
 function entryHTML(e) {
     const usingMin = e.useMin && e.minVersion;
     const shownName = usingMin ? '↓ ' + esc(e.minVersion) : esc(e.name);
-    const durations = DURATIONS.includes(e.duration) ? DURATIONS : [...DURATIONS, e.duration].sort((a, b) => a - b);
+    const isOpen = expandedEntry === e.id;
     return `
-    <div class="sub-task-item ${e.done ? 'done' : ''}">
-        <div class="entry-line1">
-            <input type="time" class="entry-time" value="${e.time}" onchange="updateEntry('${e.id}', 'time', this.value)">
-            <span class="task-icon">${e.icon}</span>
-            <span class="task-name">${shownName}</span>
+    <div class="sub-task-item ${e.done ? 'done' : ''} ${isOpen ? 'editing' : ''}" data-id="${e.id}">
+        <div class="entry-row">
+            <span class="drag-handle" onpointerdown="startDrag(event, '${e.id}')" aria-label="Drag to reorder">⋮⋮</span>
+            <div class="entry-main" onclick="toggleEntryEditor('${e.id}')">
+                <span class="entry-time-text">${e.time}</span>
+                <span class="task-icon">${e.icon}</span>
+                <span class="task-name">${shownName}</span>
+            </div>
+            <span class="entry-kind ${e.kind === 'FLEX' ? 'flex' : ''}">${e.kind}</span>
+            <button class="timer-play-btn" onclick="completeEntry('${e.id}')" aria-label="Done">✔</button>
         </div>
-        ${usingMin ? `<div class="entry-sub">Minimum version of: ${esc(e.name)}</div>` : ''}
-        <div class="entry-line2">
-            <select class="entry-duration" onchange="updateEntry('${e.id}', 'duration', Number(this.value))">
+        ${usingMin ? `<div class="entry-sub">minimum version of: ${esc(e.name)}</div>` : ''}
+        ${e.done && e.energyLeft ? `<div class="entry-sub">energy left: ${ENERGY_LABELS[e.energyLeft].toLowerCase()}</div>` : ''}
+        ${isOpen ? entryEditorHTML(e) : ''}
+    </div>`;
+}
+
+// Panel de edición: hora, duración, FIXED/FLEX, versión mínima, mover de día, borrar
+function entryEditorHTML(e) {
+    const durations = DURATIONS.includes(e.duration) ? DURATIONS : [...DURATIONS, e.duration].sort((a, b) => a - b);
+    const monday = mondayOf(e.date);
+    const moveOptions = [];
+    for (let i = 0; i < 14; i++) {
+        const d = addDays(monday, i);
+        moveOptions.push(`<option value="${d}" ${d === e.date ? 'selected' : ''}>${weekdayOf(d).slice(0, 3)} ${shortDate(d)}</option>`);
+    }
+    return `
+    <div class="entry-editor">
+        <label>TIME <input type="time" value="${e.time}" onchange="updateEntry('${e.id}', 'time', this.value)"></label>
+        <label>DURATION
+            <select onchange="updateEntry('${e.id}', 'duration', Number(this.value))">
                 ${durations.map(d => `<option value="${d}" ${d === e.duration ? 'selected' : ''}>${fmtDuration(d)}</option>`).join('')}
             </select>
-            <button class="task-type-btn ${e.kind === 'FLEX' ? 'flex' : ''}" onclick="toggleEntryKind('${e.id}')">${e.kind}</button>
-            ${e.minVersion ? `<button class="min-btn ${e.useMin ? 'on' : ''}" onclick="toggleMin('${e.id}')">↓ min</button>` : ''}
-            <span style="flex-grow: 1;"></span>
-            ${e.done && e.energyLeft ? `<span class="entry-energy">${ENERGY_LABELS[e.energyLeft]}</span>` : ''}
-            <button class="timer-play-btn" onclick="completeEntry('${e.id}')" aria-label="Done">✔</button>
-            <button class="delete-task-btn" onclick="deleteEntry('${e.id}')" aria-label="Delete">✖</button>
+        </label>
+        <label>MOVE TO <select onchange="moveEntry('${e.id}', this.value)">${moveOptions.join('')}</select></label>
+        <div class="editor-buttons">
+            <span class="text-toggle ${e.kind === 'FIXED' ? 'active' : ''}" onclick="updateEntry('${e.id}', 'kind', 'FIXED')">FIXED</span>
+            <span class="text-toggle ${e.kind === 'FLEX' ? 'active' : ''}" onclick="updateEntry('${e.id}', 'kind', 'FLEX')">FLEX</span>
+            ${e.minVersion ? `<span class="text-toggle ${e.useMin ? 'active' : ''}" onclick="toggleMin('${e.id}')">↓ MIN</span>` : ''}
+        </div>
+        <div class="editor-buttons">
+            <button class="text-btn" onclick="deleteEntry('${e.id}')">DELETE</button>
+            <button class="text-btn" onclick="toggleEntryEditor('${e.id}')">CLOSE</button>
         </div>
     </div>`;
+}
+
+function toggleEntryEditor(id) {
+    expandedEntry = expandedEntry === id ? null : id;
+    renderAgendaDays();
+}
+
+function moveEntry(id, newDate) {
+    updateEntry(id, 'date', newDate);
+    openDays.add(newDate);
+    if (mondayOf(newDate) !== shownMonday()) {
+        alert('Moved to ' + weekdayOf(newDate) + ' ' + shortDate(newDate) + ' (next week).');
+    }
+    renderHome();
 }
 
 function toggleDay(date) {
     if (openDays.has(date)) openDays.delete(date); else openDays.add(date);
     renderAgendaDays();
+}
+
+/* ---------- Arrastrar para reordenar (dentro de un día) ----------
+   Las horas se quedan fijas y las actividades cambian de lugar:
+   09:00 A, 10:00 B, 11:00 C → arrastrar C arriba → 09:00 C, 10:00 A, 11:00 B.
+   Funciona con el dedo (pointer events) sin librerías. */
+let drag = null;
+
+function startDrag(ev, id) {
+    ev.preventDefault();
+    const item = ev.target.closest('.sub-task-item');
+    drag = {
+        id: id, item: item, container: item.parentElement,
+        startY: ev.clientY, startScroll: window.scrollY, lastY: ev.clientY
+    };
+    item.classList.add('dragging');
+    const handle = ev.target;
+    handle.setPointerCapture(ev.pointerId);
+    handle.onpointermove = onDragMove;
+    handle.onpointerup = endDrag;
+    handle.onpointercancel = endDrag;
+}
+
+// Posición donde caería la actividad, según dónde está el dedo
+function dropIndex(clientY) {
+    const others = [...drag.container.querySelectorAll('.sub-task-item')].filter(x => x !== drag.item);
+    let index = others.length;
+    for (let i = 0; i < others.length; i++) {
+        const r = others[i].getBoundingClientRect();
+        if (clientY < r.top + r.height / 2) { index = i; break; }
+    }
+    return { others: others, index: index };
+}
+
+function onDragMove(ev) {
+    if (!drag) return;
+    drag.lastY = ev.clientY;
+    // Si el dedo llega al borde de la pantalla, la página se desplaza sola
+    if (ev.clientY > window.innerHeight - 110) window.scrollBy(0, 10);
+    if (ev.clientY < 60) window.scrollBy(0, -10);
+    const dy = ev.clientY - drag.startY + (window.scrollY - drag.startScroll);
+    drag.item.style.transform = `translateY(${dy}px)`;
+
+    const { others, index } = dropIndex(ev.clientY);
+    others.forEach(x => x.classList.remove('drop-above', 'drop-below'));
+    if (others.length) {
+        if (index < others.length) others[index].classList.add('drop-above');
+        else others[others.length - 1].classList.add('drop-below');
+    }
+}
+
+function endDrag(ev) {
+    if (!drag) return;
+    const handle = ev.target;
+    handle.onpointermove = handle.onpointerup = handle.onpointercancel = null;
+    const { others, index } = dropIndex(drag.lastY);
+    const newOrder = others.map(x => x.dataset.id);
+    newOrder.splice(index, 0, drag.id);
+    const date = drag.container.dataset.date;
+    drag = null;
+    applyOrder(date, newOrder);
+}
+
+// Reasigna las horas del día (ordenadas) a las actividades en su nuevo orden
+function applyOrder(date, orderedIds) {
+    const agenda = getAgenda();
+    const dayEntries = agenda.filter(e => e.date === date);
+    const slots = dayEntries.map(e => e.time).sort();
+    orderedIds.forEach((id, i) => {
+        const entry = dayEntries.find(e => e.id === id);
+        if (entry) entry.time = slots[i];
+    });
+    saveAgenda(agenda);
+    renderHome();
 }
 
 // Cambia un campo de una actividad y guarda
@@ -687,8 +804,8 @@ function renderReviewPrompt() {
     const isSunday = weekdayOf(today) === 'SUNDAY';
     const reviewed = load('balance_weeks', {})[mondayOf(today)];
     el('review-prompt').innerHTML = (isSunday && !reviewed)
-        ? `<div class="review-card" onclick="openWeeklyReview()">🗓️ <b>It's Sunday:</b> 1-minute weekly review ➔</div>`
-        : `<div style="text-align: right; margin-bottom: 15px;"><span style="font-size: 0.8rem; opacity: 0.6; cursor: pointer; text-decoration: underline;" onclick="openWeeklyReview()">🗓️ Weekly review</span></div>`;
+        ? `<button class="add-task-btn" style="opacity: 1;" onclick="openWeeklyReview()">🗓️ IT'S SUNDAY · WEEKLY REVIEW (1 MIN)</button>`
+        : `<button class="text-btn" onclick="openWeeklyReview()">🗓️ WEEKLY REVIEW</button>`;
 }
 
 // El domingo se revisa la semana que termina; otro día, la semana pasada

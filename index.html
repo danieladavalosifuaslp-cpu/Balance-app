@@ -91,18 +91,18 @@
             </div>
         </div>
 
-        <!-- Aviso de revisión semanal (se resalta los domingos) -->
-        <div id="review-prompt"></div>
-
         <!-- Selector de semana -->
         <div class="week-nav">
             <button onclick="changeWeek(-1)" aria-label="Previous week">‹</button>
             <div style="text-align: center;">
-                <div id="week-label" style="font-weight: 800; letter-spacing: 2px;"></div>
-                <div id="week-range" style="font-size: 0.8rem; opacity: 0.6;"></div>
+                <div id="week-label" style="font-weight: 800; letter-spacing: 3px;"></div>
+                <div id="week-range" style="font-size: 0.85rem; opacity: 0.7;"></div>
             </div>
             <button onclick="changeWeek(1)" aria-label="Next week">›</button>
         </div>
+
+        <!-- Revisión semanal (los domingos aparece resaltada) -->
+        <div id="review-prompt" style="text-align: center; margin-bottom: 25px;"></div>
 
         <div class="section-title-home">RESULTS</div>
         <div class="progress-bar-container"><div class="progress-fill" id="progress-fill"></div></div>
@@ -111,10 +111,10 @@
 
         <div style="display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--color-grafito); margin-bottom: 10px;">
             <div class="section-title-home" style="border: none; margin: 0; padding: 0;">WEEKLY PLANNING</div>
-            <span style="font-size: 0.8rem; font-weight: bold; cursor: pointer; opacity: 0.6;" onclick="openModal('days-modal')">⚙️ Setup Days</span>
+            <button class="text-btn" onclick="openModal('days-modal')">⚙️ SETUP DAYS</button>
         </div>
         <div style="text-align: right;">
-            <span style="font-size: 0.8rem; cursor: pointer; opacity: 0.6; text-decoration: underline;" onclick="copyPreviousWeek()">Copy last week's activities</span>
+            <button class="text-btn" onclick="copyPreviousWeek()">COPY LAST WEEK</button>
         </div>
 
         <ul class="task-list" id="agenda-list"></ul>

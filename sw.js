@@ -2,7 +2,7 @@
    - Con internet: siempre pide la versión más nueva a GitHub Pages y la guarda.
    - Sin internet: usa la copia guardada.
    Así cada cambio que subes a GitHub llega solo al celular, sin reinstalar. */
-const CACHE = 'balance-v2';
+const CACHE = 'balance-v2.1';
 const APP_FILES = [
     './', './index.html', './css/style.css', './js/app.js', './manifest.json',
     './assets/logo.png', './assets/icon-192.png', './assets/icon-512.png',
