@@ -1,71 +1,202 @@
 /* =========================================
-   0. INICIALIZACIÓN Y MEMORIA (AUTO-LOGIN) 
+   BALANCE v2 — app.js
+   Todo se guarda en localStorage: solo en este celular.
+   Nada se envía a ningún lado; la usuaria decide si comparte sus datos (sección 10).
+
+   Qué se guarda (claves de localStorage):
+   - balance_profile         perfil + código anónimo
+   - balance_periods         lista de periodos {start, end}
+   - balance_phase_override  fase puesta a mano {phase, setOn}
+   - balance_task_db         banco de tareas {id, name, icon, type, cost, minVersion}
+   - balance_agenda          actividades con fecha real (ver sección 5)
+   - balance_daily           revisión semanal, por día: {"2026-12-07": {energy, mood}}
+   - balance_weeks           revisión semanal, por semana: {"2026-12-07": {saturation, reviewedAt}}
+   - balance_active_days     días laborales que se muestran
 ========================================= */
-window.onload = function() {
-    const isLoggedIn = localStorage.getItem('balance_is_logged_in');
-    const savedName = localStorage.getItem('balance_user_name');
-    
-    renderTaskLibrary();
-    renderAgendaDays();
+const APP_VERSION = '2.0.0';
 
-    // ✨ CARGAMOS LA FOTO DE LA AGENDA GUARDADA AQUÍ
-    const savedAgenda = localStorage.getItem('balance_saved_agenda');
-    if (savedAgenda) {
-        document.getElementById('home-screen').innerHTML = savedAgenda;
+/* =========================================
+   0. UTILIDADES (fechas, guardar/leer, texto seguro)
+========================================= */
+// Leer y guardar en localStorage (si algo falla, regresa el valor por defecto)
+function load(key, fallback) {
+    try {
+        const value = JSON.parse(localStorage.getItem(key));
+        return value === null || value === undefined ? fallback : value;
+    } catch (e) {
+        return fallback;
     }
+}
+function save(key, value) { localStorage.setItem(key, JSON.stringify(value)); }
 
-    if (isLoggedIn === 'true' && savedName) {
-        document.getElementById('home-username').innerText = savedName.toUpperCase();
-        goToScreen('home-screen');
+// Evita que un nombre de tarea con < o > rompa la pantalla
+function esc(text) {
+    return String(text === null || text === undefined ? '' : text)
+        .replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+// Código anónimo de usuaria, ej. "B-7K2F" (sin letras que se confunden: I, L, O, 0, 1)
+function newUserCode() {
+    const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    let code = 'B-';
+    for (let i = 0; i < 4; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    return code;
+}
+
+// Fechas como texto "AAAA-MM-DD" (formato ISO): se ordenan bien y no dependen del idioma del celular
+function isoDate(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function parseDate(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+function todayISO() { return isoDate(new Date()); }
+function addDays(s, n) { const d = parseDate(s); d.setDate(d.getDate() + n); return isoDate(d); }
+function daysBetween(a, b) { return Math.round((parseDate(b) - parseDate(a)) / 86400000); }
+// Fecha y hora local, ej. "2026-12-07T09:41:05"
+function nowLocal() {
+    const d = new Date();
+    return `${isoDate(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+const WEEKDAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+function weekdayOf(s) { return WEEKDAYS[parseDate(s).getDay()]; }
+// Lunes de la semana de una fecha (las semanas van de lunes a domingo)
+function mondayOf(s) { const wd = parseDate(s).getDay(); return addDays(s, wd === 0 ? -6 : 1 - wd); }
+function shortDate(s) { return parseDate(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+
+// "09:30" + 45 min = "10:15" (sin pasar de 23:59)
+function addMinutes(time, minutes) {
+    const [h, m] = time.split(':').map(Number);
+    const total = Math.min(h * 60 + m + minutes, 23 * 60 + 59);
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+function fmtDuration(min) { return min < 60 ? `${min} min` : `${+(min / 60).toFixed(1)} h`; }
+function fmtHours(min) { return `${+(min / 60).toFixed(1)} h`; }
+
+function el(id) { return document.getElementById(id); }
+function openModal(id) { el(id).classList.add('active'); }
+function closeModals() { document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active')); }
+
+/* =========================================
+   1. CATÁLOGOS FIJOS
+========================================= */
+// Tipo de actividad (qué es) + costo de energía por defecto (cuánto cansa). El costo se puede cambiar por tarea.
+const TASK_TYPES = [
+    { name: 'Deep Work', icon: '🧠', cost: 'high' },
+    { name: 'Learning', icon: '📚', cost: 'medium' },
+    { name: 'Admin / Routine', icon: '⚙️', cost: 'low' },
+    { name: 'Sports & Movement', icon: '🏃🏽‍♀️', cost: 'medium' },
+    { name: 'Creative / Recreative', icon: '🎨', cost: 'low' },
+    { name: 'Social', icon: '👥', cost: 'medium' },
+    { name: 'Rest', icon: '☕', cost: 'low' }
+];
+function typeInfo(name) { return TASK_TYPES.find(t => t.name === name) || TASK_TYPES[0]; }
+
+const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240];
+const MOODS = ['angry', 'sad', 'serious', 'happy'];
+const ENERGY_LABELS = ['', 'Low', 'Med', 'High'];
+const DEFAULT_ACTIVE_DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
+
+/* =========================================
+   2. INICIO Y NAVEGACIÓN
+========================================= */
+window.onload = function () {
+    migrateOldData();
+    buildTypeButtons();
+
+    const profile = getProfile();
+    if (localStorage.getItem('balance_is_logged_in') === 'true' && profile) {
+        enterApp(profile);
     } else {
         goToScreen('welcome-screen');
     }
-}; 
 
-/* =========================================
-   1. MOTOR DE NAVEGACIÓN
-========================================= */
-function goToScreen(screenId) {
-    document.querySelectorAll('.screen').forEach(screen => {
-        screen.classList.remove('active');
+    // PWA: guarda la app para que funcione sin internet (solo si se abre desde una página web, no como archivo)
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('sw.js');
+    }
+};
+
+// Convierte los datos de la versión anterior al formato nuevo (sin borrar nada)
+function migrateOldData() {
+    if (!load('balance_profile', null) && localStorage.getItem('balance_user_name')) {
+        const oldDx = localStorage.getItem('balance_diagnosis') || '';
+        save('balance_profile', {
+            userCode: newUserCode(),
+            name: localStorage.getItem('balance_user_name'),
+            email: '', age: '', stressTolerance: '',
+            isRegular: localStorage.getItem('balance_is_regular') === 'true',
+            diagnosis: (oldDx === 'Regular Cycle' || oldDx === 'Irregular Cycle') ? '' : oldDx,
+            consentDate: '', createdAt: todayISO()
+        });
+    }
+    // Banco de tareas viejo: {icon, name, category} → {id, name, icon, type, cost, minVersion}
+    const bank = load('balance_task_db', []);
+    let changed = false;
+    bank.forEach(task => {
+        if (!task.id) { task.id = newId(); changed = true; }
+        if (!task.type) {
+            const old = task.category === 'Social / Rest' ? 'Social' : task.category;
+            const info = typeInfo(old);
+            task.type = info.name;
+            task.icon = info.icon;
+            task.cost = info.cost;
+            task.minVersion = '';
+            delete task.category;
+            changed = true;
+        }
     });
-    
-    document.getElementById(screenId).classList.add('active');
-    
-    document.querySelectorAll('.nav-icon').forEach(icon => icon.classList.remove('active-icon'));
-    const activeIcon = document.querySelector(`.nav-icon[onclick="goToScreen('${screenId}')"]`);
-    if (activeIcon) activeIcon.classList.add('active-icon');
+    if (changed) save('balance_task_db', bank);
+}
 
-    const navBar = document.querySelector('.bottom-nav');
-    if (screenId === 'welcome-screen' || screenId === 'login-screen' || screenId === 'register-screen') {
-        navBar.style.display = 'none'; 
-    } else {
-        navBar.style.display = 'flex'; 
-    }
+function goToScreen(screenId) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    el(screenId).classList.add('active');
 
-    if(screenId === 'cycle-screen') loadCycleDashboard();
-    if(screenId === 'tasks-screen') renderTaskLibrary();
-    
-    if(screenId === 'ai-screen') {
-        document.getElementById('ia-profile-data').innerText = localStorage.getItem('balance_diagnosis') || 'Not registered';
-        document.getElementById('ia-phase-data').innerText = localStorage.getItem('balance_current_phase') || 'Not set';
-        document.getElementById('anova-results').style.display = 'none'; 
+    document.querySelectorAll('.nav-icon').forEach(icon => {
+        icon.classList.toggle('active-icon', icon.dataset.screen === screenId);
+    });
+
+    const outside = ['welcome-screen', 'login-screen', 'register-screen'].includes(screenId);
+    document.querySelector('.bottom-nav').style.display = outside ? 'none' : 'flex';
+
+    if (screenId === 'home-screen') renderHome();
+    if (screenId === 'cycle-screen') renderCycleScreen();
+    if (screenId === 'tasks-screen') renderTaskLibrary();
+    if (screenId === 'ai-screen') {
+        el('ia-profile-data').innerText = profileLabel(getProfile());
+        el('ia-phase-data').innerText = cycleInfo(todayISO()).phase;
+        el('anova-results').style.display = 'none';
     }
+    window.scrollTo(0, 0);
 }
 
 /* =========================================
-   2. SISTEMA DE USUARIAS (PERFIL)
+   3. CUENTA (PERFIL LOCAL)
+   La cuenta vive en este celular. El código anónimo identifica los datos
+   que se comparten, en lugar del nombre o el email.
 ========================================= */
+function getProfile() { return load('balance_profile', null); }
+
+function profileLabel(p) {
+    if (!p) return 'Not registered';
+    return p.isRegular ? 'Regular cycle' : (p.diagnosis || 'Irregular cycle');
+}
+
+function enterApp(profile) {
+    el('home-username').innerText = profile.name.toUpperCase();
+    goToScreen('home-screen');
+}
+
 function loginUser() {
-    const inputName = document.getElementById('login-name').value.trim();
-    if (inputName !== "") {
-        localStorage.setItem('balance_is_logged_in', 'true');
-        localStorage.setItem('balance_user_name', inputName); 
-        document.getElementById('home-username').innerText = inputName.toUpperCase();
-        goToScreen('home-screen');
-    } else {
-        alert("Please enter a username to log in.");
-    }
+    const name = el('login-name').value.trim();
+    const profile = getProfile();
+    if (name === '') return alert('Please enter your user name.');
+    if (!profile) return alert('There is no account on this phone yet. Please register first.');
+    if (name.toLowerCase() !== profile.name.toLowerCase()) return alert('That user name does not match the account on this phone.');
+    localStorage.setItem('balance_is_logged_in', 'true');
+    enterApp(profile);
 }
 
 function logoutUser() {
@@ -73,579 +204,847 @@ function logoutUser() {
     goToScreen('welcome-screen');
 }
 
+let regIsRegular = null; // null = no ha elegido
 function setRegularity(isRegular) {
-    document.getElementById('btn-reg-yes').classList.toggle('active', isRegular);
-    document.getElementById('btn-reg-no').classList.toggle('active', !isRegular);
-    document.getElementById('sop-question').style.display = isRegular ? 'none' : 'block';
+    regIsRegular = isRegular;
+    el('btn-reg-yes').classList.toggle('active', isRegular);
+    el('btn-reg-no').classList.toggle('active', !isRegular);
+    el('sop-question').style.display = isRegular ? 'none' : 'block';
 }
 
 function saveProfile() {
-    const name = document.getElementById('reg-name').value.trim();
-    if (name === "") return alert("Please enter your name.");
-    
-    const isRegular = document.getElementById('btn-reg-yes').classList.contains('active');
-    const dxInput = document.getElementById('reg-dx').value;
-    const diagnosis = isRegular ? 'Regular Cycle' : (dxInput || 'Irregular Cycle');
+    const name = el('reg-name').value.trim();
+    if (name === '') return alert('Please enter your user name.');
+    if (regIsRegular === null) return alert('Please answer whether your cycle is regular.');
+    if (!el('reg-consent').checked) return alert('Please read and accept the data note before registering.');
 
-    localStorage.setItem('balance_user_name', name);
-    localStorage.setItem('balance_is_regular', isRegular);
-    localStorage.setItem('balance_diagnosis', diagnosis);
+    const existing = getProfile();
+    if (existing && !confirm('There is already an account on this phone (' + existing.name + '). Replace its profile details? Your logged data is kept.')) return;
+
+    const profile = {
+        userCode: existing ? existing.userCode : newUserCode(), // el código no cambia: así los datos siguen siendo de la misma persona
+        name: name,
+        email: el('reg-email').value.trim(),
+        age: el('reg-age').value ? Number(el('reg-age').value) : '',
+        isRegular: regIsRegular,
+        diagnosis: regIsRegular ? '' : el('reg-dx').value.trim(),
+        stressTolerance: Number(el('reg-stress').value),
+        consentDate: todayISO(),
+        createdAt: existing ? existing.createdAt : todayISO()
+    };
+    save('balance_profile', profile);
     localStorage.setItem('balance_is_logged_in', 'true');
-    
-    document.getElementById('home-username').innerText = name.toUpperCase();
-    goToScreen('home-screen');
+    enterApp(profile);
 }
 
-
 /* =========================================
-   3. LÓGICA BIOLÓGICA
+   4. CICLO
+   Se guardan las FECHAS de los periodos; la fase se calcula cada día a partir de ellas.
 ========================================= */
+function getPeriods() {
+    return load('balance_periods', []).slice().sort((a, b) => (a.start < b.start ? -1 : 1));
+}
+
+// Duración promedio del ciclo con los periodos registrados (28 si todavía no hay suficientes)
+function avgCycleLength(periods) {
+    const gaps = [];
+    for (let i = 1; i < periods.length; i++) {
+        const gap = daysBetween(periods[i - 1].start, periods[i].start);
+        if (gap >= 15 && gap <= 90) gaps.push(gap); // ignora registros que no parecen un ciclo
+    }
+    if (gaps.length === 0) return 28;
+    return Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length);
+}
+
+// Día del ciclo y fase estimada para una fecha "AAAA-MM-DD"
+function cycleInfo(dateStr) {
+    const periods = getPeriods();
+    const L = avgCycleLength(periods);
+    const info = { cycleDay: null, phase: 'Not set', source: 'none', cycleLength: L, bleeding: false };
+
+    const past = periods.filter(p => p.start <= dateStr);
+    const last = past[past.length - 1];
+
+    if (last) {
+        info.cycleDay = daysBetween(last.start, dateStr) + 1;
+        let bleed = 5; // si no hay fecha de fin, se suponen 5 días
+        if (last.end && last.end >= last.start) bleed = daysBetween(last.start, last.end) + 1;
+        info.bleeding = info.cycleDay <= bleed;
+
+        // Ovulación estimada ~14 días antes del siguiente periodo (aproximación estándar, no exacta)
+        const ovulation = Math.max(bleed + 2, L - 14);
+        if (info.cycleDay <= bleed) info.phase = 'Menstrual phase';
+        else if (info.cycleDay < ovulation - 1) info.phase = 'Follicular phase';
+        else if (info.cycleDay <= ovulation + 1) info.phase = 'Ovulatory phase';
+        else if (info.cycleDay <= L + 7) info.phase = 'Luteal phase';
+        else info.phase = 'Unknown (period late)';
+        info.source = 'calculated';
+    }
+
+    // La fase manual manda desde el día en que se puso hasta que se registra un periodo nuevo
+    const override = load('balance_phase_override', null);
+    if (override && override.setOn <= dateStr && (!last || last.start <= override.setOn)) {
+        info.phase = override.phase;
+        info.source = 'manual';
+    }
+    return info;
+}
+
+function openCycleModal() {
+    el('period-start-date').value = '';
+    el('period-end-date').value = '';
+    const info = cycleInfo(todayISO());
+    el('manual-phase-select').value = info.source === 'manual' ? info.phase : '';
+    openModal('cycle-options-modal');
+}
+
 function saveCycleData() {
-    const startDateInput = document.getElementById('period-start-date').value;
-    const endDateInput = document.getElementById('period-end-date').value; 
-    const manualPhase = document.getElementById('manual-phase-select').value;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0); 
-    let finalPhase = "";
+    const start = el('period-start-date').value;
+    const end = el('period-end-date').value;
+    const manual = el('manual-phase-select').value;
+    const today = todayISO();
+    const hadOverride = cycleInfo(today).source === 'manual';
 
-    if (manualPhase !== "") {
-        finalPhase = manualPhase;
-    } else if (startDateInput) {
-        const startDate = new Date(startDateInput);
-        startDate.setMinutes(startDate.getMinutes() + startDate.getTimezoneOffset());
-        startDate.setHours(0, 0, 0, 0);
+    if (!start && !manual && !hadOverride) return alert('Please select a start date or choose a manual phase.');
 
-        let bleedingDays = 5; 
-        if (endDateInput) {
-            const endDate = new Date(endDateInput);
-            endDate.setMinutes(endDate.getMinutes() + endDate.getTimezoneOffset());
-            endDate.setHours(0, 0, 0, 0);
-            bleedingDays = Math.floor((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;
-            if (bleedingDays < 1) bleedingDays = 5; 
-        }
-
-        const diffInMs = today - startDate;
-        const diffInDays = Math.floor(diffInMs / (1000 * 60 * 60 * 24)) + 1;
-        if (diffInDays < 1) return alert("The start date cannot be in the future!");
-
-        let dayOfCycle = diffInDays % 28;
-        if (dayOfCycle === 0) dayOfCycle = 28;
-
-        if (dayOfCycle <= bleedingDays) finalPhase = "Menstrual phase";
-        else if (dayOfCycle <= 13) finalPhase = "Follicular phase";
-        else if (dayOfCycle === 14) finalPhase = "Ovulatory phase";
-        else finalPhase = "Luteal phase";
-        
-    } else {
-        return alert("Please select a start date or choose a manual phase.");
+    if (start) {
+        if (start > today) return alert('The start date cannot be in the future.');
+        if (end && end < start) return alert('The end date cannot be before the start date.');
+        const periods = getPeriods().filter(p => p.start !== start);
+        periods.push({ start: start, end: end || null });
+        save('balance_periods', periods);
     }
 
-    localStorage.setItem('balance_current_phase', finalPhase);
-    document.getElementById('current-phase-display').innerText = finalPhase;
-    loadCycleDashboard();
-    closeModals(); 
+    if (manual) save('balance_phase_override', { phase: manual, setOn: today });
+    else localStorage.removeItem('balance_phase_override'); // "Let app calculate"
+
+    closeModals();
+    renderCycleScreen();
 }
 
-function loadCycleDashboard() {
-    document.getElementById('summary-diagnosis').innerText = localStorage.getItem('balance_diagnosis') || 'Not registered';
-    document.getElementById('summary-phase').innerText = localStorage.getItem('balance_current_phase') || 'Not set';
-    // ✨ Ahora también carga tu último humor guardado
-    document.getElementById('summary-mood').innerText = localStorage.getItem('balance_current_mood') || 'Not registered';
+function deletePeriod(start) {
+    if (!confirm('Delete the period that started on ' + shortDate(start) + '?')) return;
+    save('balance_periods', getPeriods().filter(p => p.start !== start));
+    renderCycleScreen();
 }
 
-function logMood(moodType, btnElement) {
-    document.querySelectorAll('.mood-btn').forEach(b => b.classList.remove('active'));
-    btnElement.classList.add('active');
-    
-    const moodStr = moodType.toUpperCase();
-    document.getElementById('summary-mood').innerText = moodStr;
-    // ✨ Guardamos el humor en la memoria local para que el motor ANOVA lo pueda leer
-    localStorage.setItem('balance_current_mood', moodStr); 
-}
+function renderCycleScreen() {
+    const info = cycleInfo(todayISO());
+    const periods = getPeriods();
+    const phaseText = info.phase + (info.source === 'manual' ? ' (manual)' : '');
 
-/* =========================================
-   4. B-IA ENGINE (MOTOR PREDICTIVO ANOVA)
-   Fusión Definitiva: Predicción para Mañana
-========================================= */
+    el('current-phase-display').innerText = phaseText;
+    el('summary-diagnosis').innerText = profileLabel(getProfile());
+    el('summary-cycle-day').innerText = info.cycleDay ? info.cycleDay : 'Log a period first';
+    el('summary-phase').innerText = phaseText;
+    el('summary-cycle-length').innerText = periods.length >= 2 ? `${info.cycleLength} days` : '28 days (default until you log 2 periods)';
 
-let currentAISuggestion = []; 
-
-function getPersonalBaseline(history) {
-    let baseline = { deep: 5, admin: 2, social: 1 }; 
-    if (history.length < 5) return baseline; 
-
-    const normalDays = history.filter(log => log.energyLeft >= 2);
-    if (normalDays.length > 0) {
-        let totalDeep = 0, totalAdmin = 0, totalSocial = 0;
-        normalDays.forEach(log => {
-            const hrs = log.durationSeconds / 3600; 
-            const name = log.taskName.toLowerCase();
-            if (name.includes("deep") || name.includes("study") || name.includes("paper") || name.includes("mechanics")) totalDeep += hrs;
-            else if (name.includes("admin") || name.includes("routine") || name.includes("meeting")) totalAdmin += hrs;
-            else totalSocial += hrs;
-        });
-        const count = normalDays.length;
-        baseline.deep = (totalDeep / count).toFixed(1);
-        baseline.admin = (totalAdmin / count).toFixed(1);
-        baseline.social = (totalSocial / count).toFixed(1);
-    }
-    return baseline;
-}
-
-function runANOVAPrediction() {
-    const phase = localStorage.getItem('balance_current_phase');
-    const diagnosis = localStorage.getItem('balance_diagnosis');
-    const mood = localStorage.getItem('balance_current_mood') || 'UNKNOWN';
-    const historyDB = JSON.parse(localStorage.getItem('balance_history_db')) || [];
-    
-    const energyEl = document.getElementById('ia-energy-prediction');
-    const focusEl = document.getElementById('ia-focus-prediction');
-    
-    if (!phase || phase === 'Not set') {
-        alert("Missing biological data: Please log your cycle first.");
+    const list = el('period-list');
+    if (periods.length === 0) {
+        list.innerHTML = '<p style="font-size: 0.85rem; opacity: 0.5;">No periods logged yet.</p>';
         return;
     }
-
-    let energyText = "";
-    let focusList = "";
-    const diagLower = diagnosis ? diagnosis.toLowerCase() : "";
-
-    // --- PARTE A: EL ANÁLISIS HISTÓRICO ---
-    const tasksInCurrentPhase = historyDB.filter(log => log.phase === phase);
-    const drainingTasks = tasksInCurrentPhase.filter(log => log.energyLeft === 1); 
-    
-    let historicalWarning = "";
-    if (drainingTasks.length > 0) {
-        const hardestTask = drainingTasks[drainingTasks.length - 1]; 
-        const suggestedMinutes = Math.max(15, Math.floor(hardestTask.durationSeconds / 60) - 10); 
-        historicalWarning = `
-            <div style="background: rgba(192, 57, 43, 0.1); border-left: 3px solid #c0392b; padding: 10px; margin-top: 15px; font-size: 0.85rem;">
-                <b>📊 ANOVA Insight:</b> Historical data shows that <i>"${hardestTask.taskName}"</i> severely drains your energy during the ${phase}. 
-                <br><b>Strategy:</b> Maximum suggested limit: <b>${suggestedMinutes} minutes</b> today.
-            </div>`;
-    }
-
-    const todayLogs = historyDB.filter(log => log.date === new Date().toLocaleDateString());
-    let latestEnergyToday = null;
-    if (todayLogs.length > 0) {
-        latestEnergyToday = todayLogs[todayLogs.length - 1].energyLeft;
-    }
-
-    // --- PARTE B: SOP DYNAMIC OVERRIDE ---
-    let isSopOverride = false;
-    let menuType = "STANDARD"; 
-
-    if (diagLower.includes("sop") || diagLower.includes("pcos")) {
-        if ((phase === "Menstrual phase" || phase === "Luteal phase") && mood === "HAPPY" && latestEnergyToday === 3) {
-            isSopOverride = true;
-            menuType = "HIGH_ENERGY";
-            energyText = "<span style='color: #27ae60;'><b>🚀 HIGH ENERGY OVERRIDE [SOP Profile]:</b></span> Your calendar suggests rest, but your real-time metrics (Happy + High Energy) indicate a favorable hormonal peak.";
-            focusList = `<li><b>Deep Work (🧠):</b> Capitalize on this spontaneous mental clarity. Advance your thesis or code.</li><li><b>Sports (🏃🏽‍♀️):</b> Green light for a hypertrophy workout.</li>`;
-        }
-        else if ((phase === "Follicular phase" || phase === "Ovulatory phase") && (mood === "SAD" || mood === "ANGRY" || latestEnergyToday === 1)) {
-            isSopOverride = true;
-            menuType = "LOW_ENERGY";
-            energyText = "<span style='color: #c0392b;'><b>🛡️ PRESERVATION OVERRIDE [SOP Profile]:</b></span> Although in an active phase, your metrics indicate metabolic fatigue or stress.";
-            focusList = `<li><b>Rest (☕):</b> Drop heavy work. Your nervous system needs to regulate cortisol and insulin NOW.</li><li><b>Admin (⚙️):</b> Only allow passive, mechanical tasks today.</li>`;
-        }
-    }
-
-    // --- PARTE C: LÓGICA BIOLÓGICA TRADICIONAL ---
-    if (!isSopOverride) {
-        if (phase === "Menstrual phase") {
-            menuType = "LOW_ENERGY";
-            energyText = "Low to Moderate. Your body is clearing the endometrial lining. Expect lower cognitive stamina.";
-            focusList = `<li><b>Admin / Routine (⚙️):</b> Focus on light tasks.</li><li><b>Rest (☕):</b> Increase sleep time.</li>`;
-        } 
-        else if (phase === "Follicular phase" || phase === "Ovulatory phase") {
-            menuType = "HIGH_ENERGY";
-            energyText = "Peak/High Energy. Your hormones are supporting maximum neuroplasticity.";
-            focusList = `<li><b>Creative/Social (🎨/☕):</b> Perfect window for brainstorming or meetings.</li><li><b>Deep Work (🧠):</b> Tackle complex physics problems.</li>`;
-        } 
-        else if (phase === "Luteal phase") {
-            menuType = "STANDARD";
-            energyText = "Moderate to Low. Progesterone is bringing a calming effect. Energy drops near the end.";
-            focusList = `<li><b>Deep Work (🧠):</b> Detail-oriented work (debugging, editing).</li><li><b>Admin (⚙️):</b> Tie up loose ends.</li>`;
-        }
-    }
-
-    // --- ✨ PARTE D: PREDICCIÓN PARA EL DÍA SIGUIENTE ---
-    // 1. Calculamos qué día es mañana
-    const daysArr = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-    const todayIndex = new Date().getDay();
-    const tomorrowIndex = (todayIndex + 1) % 7;
-    const tomorrowName = daysArr[tomorrowIndex];
-
-    // 2. Tus plantillas reales
-    const baseRoutines = {
-        'MONDAY': [
-            { time: "08:00", name: "Organización semanal", icon: "⚙️", type: "FIXED" },
-            { time: "09:30", name: "Trabajo Profundo", icon: "🧠", type: "FIXED" },
-            { time: "17:00", name: "Workout", icon: "🏃🏽‍♀️", type: "FLEX" }
-        ],
-        'TUESDAY': [
-            { time: "08:00", name: "Revisión de correos", icon: "⚙️", type: "FIXED" },
-            { time: "09:00", name: "Trabajo Profundo (Bloque 1)", icon: "🧠", type: "FIXED" },
-            { time: "17:00", name: "Ejercicio", icon: "🏋🏽‍♀️", type: "FLEX" }
-        ],
-        'WEDNESDAY': [
-             { time: "09:00", name: "Lectura de papers", icon: "📚", type: "FIXED" },
-             { time: "14:00", name: "Comida", icon: "☕", type: "FIXED" },
-             { time: "18:00", name: "Actividad Física", icon: "🏃🏽‍♀️", type: "FLEX" }
-        ],
-        'THURSDAY': [
-             { time: "08:30", name: "Reunión con asesores", icon: "⚙️", type: "FIXED" },
-             { time: "10:00", name: "Simulaciones COMSOL", icon: "🧠", type: "FIXED" },
-             { time: "14:00", name: "Comida", icon: "☕", type: "FIXED" },
-             { time: "18:00", name: "Deporte", icon: "🏃🏽‍♀️", type: "FLEX" }
-        ],
-        'FRIDAY': [
-             { time: "09:00", name: "Cierre de semana", icon: "⚙️", type: "FIXED" },
-             { time: "14:00", name: "Comida", icon: "☕", type: "FIXED" },
-             { time: "17:00", name: "Vida Social / Libre", icon: "🎨", type: "FLEX" }
-        ],
-        'DEFAULT': [
-            { time: "09:00", name: "Inicio de día", icon: "⚙️", type: "FIXED" },
-            { time: "14:00", name: "Comida", icon: "☕", type: "FIXED" },
-            { time: "18:00", name: "Actividad libre", icon: "🏃🏽‍♀️", type: "FLEX" }
-        ]
-    };
-
-    // Tomamos la plantilla del día de mañana
-    let tomorrowRoutine = baseRoutines[tomorrowName] || baseRoutines['DEFAULT'];
-
-    // 3. EL CEREBRO PREDICTIVO: Cruzar Fase + Humor Histórico
-    const historicalMatches = historyDB.filter(log => 
-        log.phase === phase && log.mood === mood
-    );
-
-    let historicalBattery = 2; 
-    if (historicalMatches.length > 0) {
-        const totalEnergy = historicalMatches.reduce((sum, log) => sum + log.energyLeft, 0);
-        historicalBattery = totalEnergy / historicalMatches.length;
-    } else if (historyDB.length > 0) {
-        historicalBattery = historyDB[historyDB.length - 1].energyLeft;
-    }
-
-    currentAISuggestion = tomorrowRoutine.map(task => {
-        if (task.type === "FIXED") return task; 
-        
-        if (historicalBattery < 1.5) {
-            return { time: task.time, name: "Recovery / Gentle Yoga", icon: "🧘🏽‍♀️", type: "FLEX" };
-        }
-        
-        if (historicalBattery > 2.5) {
-            return { time: task.time, name: "Heavy Workout / Deep Sprint", icon: "🔥", type: "FLEX" };
-        }
-        
-        return task;
-    });
-
-    // 4. Renderizamos el aviso de que es para MAÑANA
-    const suggestedScheduleHTML = `
-        <div style="background: rgba(74,74,74,0.03); border: 1px dashed rgba(74,74,74,0.3); border-radius: 12px; padding: 15px; margin-top: 25px; text-align: left;">
-            <p style="font-size: 0.75rem; font-weight: bold; color: #2980b9; margin: 0 0 10px 0; letter-spacing: 1px;">🔮 PLANNING FOR ${tomorrowName}</p>
-            <ul style="list-style:none; padding:0; margin:0; font-size: 0.85rem; opacity: 0.8;">
-                ${currentAISuggestion.map(item => `
-                    <li style="margin-bottom: 8px;"><b>${item.time}</b> - ${item.name} ${item.icon} <small style="opacity:0.5;">(${item.type})</small></li>
-                `).join('')}
-            </ul>
-        </div>
-    `;
-
-    energyEl.innerHTML = energyText + historicalWarning;
-    focusEl.innerHTML = focusList + suggestedScheduleHTML; 
-    document.getElementById('anova-results').style.display = 'block';
+    list.innerHTML = periods.slice().reverse().map(p => `
+        <div class="library-item" style="padding: 10px 5px;">
+            <div class="library-details">
+                <span style="font-weight: 700;">${shortDate(p.start)}, ${p.start.slice(0, 4)}</span>
+                <span style="font-size: 0.75rem; opacity: 0.6;">${p.end ? 'until ' + shortDate(p.end) + ' (' + (daysBetween(p.start, p.end) + 1) + ' days)' : 'end not logged'}</span>
+            </div>
+            <button class="delete-task-btn" onclick="deletePeriod('${p.start}')">✖</button>
+        </div>`).join('');
 }
+
 /* =========================================
-   5. AGENDA DINÁMICA (CONFIGURACIÓN DE DÍAS)
+   5. AGENDA SEMANAL
+   Cada actividad se guarda como un dato con fecha real:
+   {id, date, time, duration, taskId, name, icon, type, cost, minVersion,
+    useMin, kind (FIXED/FLEX), done, doneAt, energyLeft, createdAt}
+   Nombre, tipo y costo se copian de la tarea al agregarla: si luego editas
+   el banco, la historia no cambia.
 ========================================= */
-const weekOrder = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
+let weekOffset = 0;                    // 0 = esta semana, 1 = la siguiente, -1 = la anterior
+let openDays = new Set([todayISO()]);  // días desplegados
+let targetDate = null;                 // día al que se agrega una tarea
+let pendingEntryId = null;             // actividad esperando su nivel de energía
 
-// Función: Lee la memoria y dibuja la agenda con los días elegidos
-function renderAgendaDays() {
-    const agendaList = document.getElementById('agenda-list');
-    agendaList.innerHTML = ''; // Limpia la agenda anterior
-
-    // Obtenemos los días elegidos (Por defecto de Lunes a Viernes)
-    const activeDays = JSON.parse(localStorage.getItem('balance_active_days')) || ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'];
-
-    // Marcamos los checkboxes del modal para que coincidan con la memoria
-    document.querySelectorAll('.day-cb').forEach(cb => {
-        cb.checked = activeDays.includes(cb.value);
-    });
-
-    // Dibujamos los bloques HTML cronológicamente
-    weekOrder.forEach(day => {
-        if (activeDays.includes(day)) {
-            const li = document.createElement('li');
-            li.className = 'task-item';
-            li.innerHTML = `
-                <div class="task-day" onclick="toggleDay(this)">${day}</div>
-                <div class="daily-tasks-container">
-                    <button class="add-task-btn" onclick="openTaskSelector(this)">+ Add Activity</button>
-                </div>
-            `;
-            agendaList.appendChild(li);
-        }
-    });
+function getAgenda() { return load('balance_agenda', []); }
+function saveAgenda(agenda) { save('balance_agenda', agenda); }
+function shownMonday() { return addDays(mondayOf(todayISO()), 7 * weekOffset); }
+function entriesOfWeek(monday) {
+    const sunday = addDays(monday, 6);
+    return getAgenda().filter(e => e.date >= monday && e.date <= sunday);
 }
 
-// Función: Cuando le das al botón "SAVE DAYS" en el Modal de configuración
-function saveActiveDays() {
-    const checkboxes = document.querySelectorAll('.day-cb:checked');
-    const selectedDays = Array.from(checkboxes).map(cb => cb.value);
-    
-    if (selectedDays.length === 0) return alert("Please select at least one work day.");
+function changeWeek(n) { weekOffset += n; renderHome(); }
 
-    // Guarda en la memoria los nuevos días
-    localStorage.setItem('balance_active_days', JSON.stringify(selectedDays));
-    
-    // Redibuja la agenda
+function renderHome() {
+    const profile = getProfile();
+    if (profile) el('home-username').innerText = profile.name.toUpperCase();
+    renderReviewPrompt();
+    renderWeekNav();
+    renderResults();
     renderAgendaDays();
+}
+
+function renderWeekNav() {
+    const monday = shownMonday();
+    const labels = { '-1': 'LAST WEEK', '0': 'THIS WEEK', '1': 'NEXT WEEK' };
+    el('week-label').innerText = labels[weekOffset] || 'WEEK';
+    el('week-range').innerText = `${shortDate(monday)} – ${shortDate(addDays(monday, 6))}`;
+}
+
+// Resultados reales de la semana mostrada: horas hechas vs. planeadas
+function renderResults() {
+    const week = entriesOfWeek(shownMonday());
+    const planned = week.reduce((s, e) => s + e.duration, 0);
+    const done = week.filter(e => e.done).reduce((s, e) => s + e.duration, 0);
+    el('progress-fill').style.width = planned ? Math.round(done / planned * 100) + '%' : '0%';
+    el('results-text').innerText = planned
+        ? `Done: ${fmtHours(done)} of ${fmtHours(planned)} planned`
+        : 'No activities planned for this week yet.';
+    el('results-types').innerText = TASK_TYPES
+        .map(t => {
+            const minutes = week.filter(e => e.done && e.type === t.name).reduce((s, e) => s + e.duration, 0);
+            return minutes ? `${t.icon} ${fmtHours(minutes)}` : null;
+        })
+        .filter(Boolean)
+        .join('  ·  ');
+}
+
+function renderAgendaDays() {
+    const monday = shownMonday();
+    const agenda = getAgenda();
+    const activeDays = load('balance_active_days', DEFAULT_ACTIVE_DAYS);
+    document.querySelectorAll('.day-cb').forEach(cb => { cb.checked = activeDays.includes(cb.value); });
+
+    const list = el('agenda-list');
+    list.innerHTML = '';
+    for (let i = 0; i < 7; i++) {
+        const date = addDays(monday, i);
+        const weekday = weekdayOf(date);
+        const entries = agenda.filter(e => e.date === date).sort((a, b) => a.time.localeCompare(b.time));
+        if (!activeDays.includes(weekday) && entries.length === 0) continue;
+
+        const isOpen = openDays.has(date);
+        const isToday = date === todayISO();
+        const li = document.createElement('li');
+        li.className = 'task-item';
+        li.innerHTML = `
+            <div class="task-day ${isOpen ? 'active' : ''}" onclick="toggleDay('${date}')">
+                ${weekday}${isToday ? ' · TODAY' : ''}
+                <span style="font-weight: 400; opacity: 0.7; letter-spacing: 0;">${shortDate(date)}${entries.length ? ' · ' + entries.length : ''}</span>
+            </div>
+            <div class="daily-tasks-container ${isOpen ? 'expanded' : ''}">
+                ${entries.map(entryHTML).join('')}
+                <button class="add-task-btn" onclick="openTaskSelector('${date}')">+ Add Activity</button>
+            </div>`;
+        list.appendChild(li);
+    }
+}
+
+function entryHTML(e) {
+    const usingMin = e.useMin && e.minVersion;
+    const shownName = usingMin ? '↓ ' + esc(e.minVersion) : esc(e.name);
+    const durations = DURATIONS.includes(e.duration) ? DURATIONS : [...DURATIONS, e.duration].sort((a, b) => a - b);
+    return `
+    <div class="sub-task-item ${e.done ? 'done' : ''}">
+        <div class="entry-line1">
+            <input type="time" class="entry-time" value="${e.time}" onchange="updateEntry('${e.id}', 'time', this.value)">
+            <span class="task-icon">${e.icon}</span>
+            <span class="task-name">${shownName}</span>
+        </div>
+        ${usingMin ? `<div class="entry-sub">Minimum version of: ${esc(e.name)}</div>` : ''}
+        <div class="entry-line2">
+            <select class="entry-duration" onchange="updateEntry('${e.id}', 'duration', Number(this.value))">
+                ${durations.map(d => `<option value="${d}" ${d === e.duration ? 'selected' : ''}>${fmtDuration(d)}</option>`).join('')}
+            </select>
+            <button class="task-type-btn ${e.kind === 'FLEX' ? 'flex' : ''}" onclick="toggleEntryKind('${e.id}')">${e.kind}</button>
+            ${e.minVersion ? `<button class="min-btn ${e.useMin ? 'on' : ''}" onclick="toggleMin('${e.id}')">↓ min</button>` : ''}
+            <span style="flex-grow: 1;"></span>
+            ${e.done && e.energyLeft ? `<span class="entry-energy">${ENERGY_LABELS[e.energyLeft]}</span>` : ''}
+            <button class="timer-play-btn" onclick="completeEntry('${e.id}')" aria-label="Done">✔</button>
+            <button class="delete-task-btn" onclick="deleteEntry('${e.id}')" aria-label="Delete">✖</button>
+        </div>
+    </div>`;
+}
+
+function toggleDay(date) {
+    if (openDays.has(date)) openDays.delete(date); else openDays.add(date);
+    renderAgendaDays();
+}
+
+// Cambia un campo de una actividad y guarda
+function updateEntry(id, field, value) {
+    const agenda = getAgenda();
+    const entry = agenda.find(e => e.id === id);
+    if (!entry) return;
+    entry[field] = value;
+    saveAgenda(agenda);
+    renderHome();
+}
+
+function toggleEntryKind(id) {
+    const entry = getAgenda().find(e => e.id === id);
+    if (entry) updateEntry(id, 'kind', entry.kind === 'FIXED' ? 'FLEX' : 'FIXED');
+}
+
+function toggleMin(id) {
+    const entry = getAgenda().find(e => e.id === id);
+    if (entry) updateEntry(id, 'useMin', !entry.useMin);
+}
+
+function deleteEntry(id) {
+    const entry = getAgenda().find(e => e.id === id);
+    if (!entry) return;
+    if (entry.done && !confirm(`"${entry.name}" is already done and has data. Delete it anyway?`)) return;
+    saveAgenda(getAgenda().filter(e => e.id !== id));
+    renderHome();
+}
+
+function openTaskSelector(date) {
+    targetDate = date;
+    renderTaskLibrary();
+    openModal('selector-modal');
+}
+
+function addTaskToDay(taskId) {
+    const task = load('balance_task_db', []).find(t => t.id === taskId);
+    if (!task || !targetDate) return;
+    const agenda = getAgenda();
+
+    // Hora sugerida: cuando termina la última actividad del día, o 09:00
+    const sameDay = agenda.filter(e => e.date === targetDate).sort((a, b) => a.time.localeCompare(b.time));
+    const lastEntry = sameDay[sameDay.length - 1];
+    const time = lastEntry ? addMinutes(lastEntry.time, lastEntry.duration) : '09:00';
+
+    agenda.push({
+        id: newId(), date: targetDate, time: time, duration: 60,
+        taskId: task.id, name: task.name, icon: task.icon, type: task.type, cost: task.cost,
+        minVersion: task.minVersion || '', useMin: false, kind: 'FIXED',
+        done: false, doneAt: null, energyLeft: null, createdAt: nowLocal()
+    });
+    saveAgenda(agenda);
+    openDays.add(targetDate);
     closeModals();
+    renderHome();
+}
+
+// Copia las actividades de la semana anterior a la semana mostrada (sin marcar como hechas)
+function copyPreviousWeek() {
+    const monday = shownMonday();
+    const previous = entriesOfWeek(addDays(monday, -7));
+    if (previous.length === 0) return alert('The previous week has no activities to copy.');
+    const current = entriesOfWeek(monday);
+    if (current.length > 0 && !confirm(`This week already has ${current.length} activities. Add the ${previous.length} from the previous week too?`)) return;
+    if (current.length === 0 && !confirm(`Copy ${previous.length} activities from the previous week?`)) return;
+
+    const agenda = getAgenda();
+    previous.forEach(e => {
+        agenda.push(Object.assign({}, e, {
+            id: newId(), date: addDays(e.date, 7), useMin: false,
+            done: false, doneAt: null, energyLeft: null, createdAt: nowLocal()
+        }));
+    });
+    saveAgenda(agenda);
+    renderHome();
+}
+
+function saveActiveDays() {
+    const selected = Array.from(document.querySelectorAll('.day-cb:checked')).map(cb => cb.value);
+    if (selected.length === 0) return alert('Please select at least one day.');
+    save('balance_active_days', selected);
+    closeModals();
+    renderHome(); // ya no borra tareas: solo cambia qué días vacíos se muestran
 }
 
 /* =========================================
-   6. GESTOR DE TAREAS Y MODALS UI
+   6. TERMINAR UNA ACTIVIDAD (✔ + ENERGÍA)
 ========================================= */
-function closeModals() {
-    document.querySelectorAll('.modal-overlay').forEach(modal => modal.classList.remove('active'));
+function completeEntry(id) {
+    const entry = getAgenda().find(e => e.id === id);
+    if (!entry) return;
+    if (entry.done) {
+        // Tocar ✔ otra vez deshace (por si fue un error)
+        if (!confirm(`Mark "${entry.name}" as not done? Its energy rating will be removed.`)) return;
+        const agenda = getAgenda();
+        Object.assign(agenda.find(e => e.id === id), { done: false, doneAt: null, energyLeft: null });
+        saveAgenda(agenda);
+        renderHome();
+        return;
+    }
+    pendingEntryId = id;
+    openModal('energy-modal');
 }
 
-function toggleDay(element) {
-    const tasksContainer = element.nextElementSibling; 
-    element.classList.toggle('active'); 
-    tasksContainer.classList.toggle('expanded'); 
+// level: 1, 2, 3, o null si la usuaria elige "Skip"
+function logEnergy(level) {
+    const agenda = getAgenda();
+    const entry = agenda.find(e => e.id === pendingEntryId);
+    if (entry) {
+        entry.done = true;
+        entry.doneAt = nowLocal();
+        entry.energyLeft = level;
+        saveAgenda(agenda);
+    }
+    pendingEntryId = null;
+    closeModals();
+    renderHome();
 }
 
-let taskDatabase = JSON.parse(localStorage.getItem('balance_task_db')) || []; // Corchetes vacíos = banco limpio
+/* =========================================
+   7. BANCO DE TAREAS
+========================================= */
+let editingTaskId = null; // null = tarea nueva
+let tempType = TASK_TYPES[0].name;
+let tempCost = TASK_TYPES[0].cost;
 
-let tempSelectedIcon = '🧠';
-let tempSelectedCat = 'Deep Work';
-let targetDayContainer = null; 
-
-function renderTaskLibrary() {
-    const dbList = document.getElementById('database-list'); 
-    const selectorList = document.getElementById('selector-list'); 
-    dbList.innerHTML = '';
-    selectorList.innerHTML = '';
-
-    taskDatabase.forEach((task, index) => {
-        const dbItem = document.createElement('div');
-        dbItem.className = 'library-item';
-        dbItem.innerHTML = `
-            <div class="library-icon">${task.icon}</div>
-            <div class="library-details"><span class="library-name">${task.name}</span><span class="library-cat" style="font-size:0.7rem; opacity:0.5;">${task.category}</span></div>
-            <button class="delete-task-btn" style="margin-left: auto; font-size: 1.2rem; opacity:1;" onclick="deleteTaskFromDB(${index})">✖</button>
-        `;
-        dbList.appendChild(dbItem);
-
-        const selItem = document.createElement('div');
-        selItem.className = 'library-item';
-        selItem.onclick = () => addTaskToDay(task.icon, task.name);
-        selItem.innerHTML = `<div class="library-icon">${task.icon}</div><div class="library-details"><span class="library-name">${task.name}</span><span class="library-cat" style="font-size:0.7rem; opacity:0.5;">${task.category}</span></div>`;
-        selectorList.appendChild(selItem);
-    });
+function buildTypeButtons() {
+    el('type-buttons').innerHTML = TASK_TYPES.map(t =>
+        `<button class="menu-link cat-select-btn" data-type="${t.name}" onclick="selectNewTaskType('${t.name}')" style="width: 100%; text-align: left;">${t.icon} ${t.name}</button>`
+    ).join('');
 }
 
-function selectNewTaskCategory(btn, icon, name) {
-    document.querySelectorAll('.cat-select-btn').forEach(b => b.style.opacity = "0.5"); 
-    btn.style.opacity = "1"; 
-    tempSelectedIcon = icon; 
-    tempSelectedCat = name;  
+function selectNewTaskType(name) {
+    tempType = name;
+    document.querySelectorAll('.cat-select-btn').forEach(b => { b.style.opacity = b.dataset.type === name ? '1' : '0.4'; });
+    selectNewTaskCost(typeInfo(name).cost); // propone el costo típico; se puede cambiar
+}
+
+function selectNewTaskCost(cost) {
+    tempCost = cost;
+    document.querySelectorAll('.cost-toggle').forEach(b => b.classList.toggle('active', b.dataset.cost === cost));
+}
+
+function openTaskEditor(taskId) {
+    editingTaskId = taskId;
+    const task = taskId ? load('balance_task_db', []).find(t => t.id === taskId) : null;
+    el('create-modal-title').innerText = task ? 'Edit Task Type' : 'New Task Type';
+    el('new-db-task-name').value = task ? task.name : '';
+    el('new-db-task-min').value = task ? (task.minVersion || '') : '';
+    selectNewTaskType(task ? task.type : TASK_TYPES[0].name);
+    if (task) selectNewTaskCost(task.cost);
+    openModal('create-modal');
 }
 
 function saveNewTask() {
-    const taskNameInput = document.getElementById('new-db-task-name');
-    const taskName = taskNameInput.value.trim();
-    if (taskName === "") return alert("Please enter a task name.");
-    taskDatabase.push({ icon: tempSelectedIcon, name: taskName, category: tempSelectedCat });
-    localStorage.setItem('balance_task_db', JSON.stringify(taskDatabase));
-    taskNameInput.value = ""; 
-    renderTaskLibrary(); 
-    closeModals(); 
+    const name = el('new-db-task-name').value.trim();
+    if (name === '') return alert('Please enter a task name.');
+    const bank = load('balance_task_db', []);
+    const data = { name: name, type: tempType, icon: typeInfo(tempType).icon, cost: tempCost, minVersion: el('new-db-task-min').value.trim() };
+
+    if (editingTaskId) Object.assign(bank.find(t => t.id === editingTaskId), data);
+    else bank.push(Object.assign({ id: newId() }, data));
+
+    save('balance_task_db', bank);
+    closeModals();
+    renderTaskLibrary();
 }
 
-function deleteTaskFromDB(index) {
-    taskDatabase.splice(index, 1); 
-    localStorage.setItem('balance_task_db', JSON.stringify(taskDatabase)); 
-    renderTaskLibrary(); 
+function deleteTaskFromDB(taskId) {
+    const bank = load('balance_task_db', []);
+    const task = bank.find(t => t.id === taskId);
+    if (!task || !confirm(`Delete "${task.name}" from the bank? Activities already in your agenda are kept.`)) return;
+    save('balance_task_db', bank.filter(t => t.id !== taskId));
+    renderTaskLibrary();
 }
 
-function openTaskSelector(btn) {
-    targetDayContainer = btn.parentElement; 
-    renderTaskLibrary(); 
-    document.getElementById('selector-modal').classList.add('active'); 
-}
+function renderTaskLibrary() {
+    const bank = load('balance_task_db', []);
+    const costLabel = { low: 'low energy', medium: 'medium energy', high: 'high energy' };
+    const details = t => `
+        <div class="library-details">
+            <span class="library-name">${esc(t.name)}</span>
+            <span class="library-cat">${esc(t.type)} · ${costLabel[t.cost] || ''}</span>
+            ${t.minVersion ? `<span class="library-cat">↓ ${esc(t.minVersion)}</span>` : ''}
+        </div>`;
 
-function addTaskToDay(icon, name) {
-    if (!targetDayContainer) return; 
-    const newTaskHTML = `
-    <div class="sub-task-item">
-        <div class="task-details" style="display: flex; align-items: center; gap: 5px;">
-            <span class="task-icon">${icon}</span>
-            <span class="task-time" contenteditable="true">00:00</span>
-            <span class="task-name" contenteditable="true">${name}</span>
-            <button class="task-type-btn" style="font-size: 0.6rem; padding: 2px 6px; border-radius: 4px; border: 1px dashed var(--color-grafito); background: transparent; color: var(--color-grafito); cursor: pointer; margin-left: 5px;" onclick="toggleTaskType(this)">FIXED</button>
-        </div>
-        <div class="timer-container-right">
-            <button class="timer-play-btn" onclick="completeTask(this)">✔</button>
-            <button class="delete-task-btn" onclick="deleteTask(this)">✖</button>
-        </div>
-    </div>
-    `;
-    const addBtn = targetDayContainer.querySelector('.add-task-btn');
-    addBtn.insertAdjacentHTML('beforebegin', newTaskHTML);
-    closeModals(); 
-    
-    saveAgendaState(); // Toma foto al agregar tarea
-}
+    el('database-list').innerHTML = bank.length === 0
+        ? '<p style="font-size: 0.85rem; opacity: 0.5;">Your bank is empty. Create your first task type.</p>'
+        : bank.map(t => `
+            <div class="library-item">
+                <div class="library-icon">${t.icon}</div>
+                <div style="flex-grow: 1; cursor: pointer;" onclick="openTaskEditor('${t.id}')">${details(t)}</div>
+                <button class="delete-task-btn" style="font-size: 1.2rem;" onclick="deleteTaskFromDB('${t.id}')">✖</button>
+            </div>`).join('');
 
-// ✨ NUEVA FUNCIÓN: Cambia entre FIXED y FLEX
-function toggleTaskType(btn) {
-    if (btn.innerText === "FIXED") {
-        btn.innerText = "FLEX";
-        btn.style.backgroundColor = "rgba(41, 128, 185, 0.1)"; // Un azul muy sutil
-        btn.style.color = "#2980b9";
-        btn.style.border = "1px solid #2980b9";
-    } else {
-        btn.innerText = "FIXED";
-        btn.style.backgroundColor = "transparent";
-        btn.style.color = "var(--color-grafito)";
-        btn.style.border = "1px dashed var(--color-grafito)";
-    }
-    saveAgendaState(); // Guardamos el cambio en la foto
-}
-
-function deleteTask(btn) {
-    btn.parentElement.parentElement.remove();
-    saveAgendaState(); // <--- AGREGA ESTO AQUÍ
+    el('selector-list').innerHTML = bank.length === 0
+        ? '<p style="font-size: 0.85rem; opacity: 0.6; padding: 15px;">Your task bank is empty. Create task types in the Task Bank tab first.</p>'
+        : bank.map(t => `
+            <div class="library-item" style="cursor: pointer;" onclick="addTaskToDay('${t.id}')">
+                <div class="library-icon">${t.icon}</div>${details(t)}
+            </div>`).join('');
 }
 
 /* =========================================
-   7. REGISTRO DIRECTO DE ACTIVIDAD (SIN CRONÓMETRO)
+   8. REVISIÓN SEMANAL (DOMINGO EN LA NOCHE)
+   Por día: energía general (1-3) y humor. Por semana: qué tan saturada terminó.
 ========================================= */
+let reviewMonday = null;
+let reviewDraft = null; // cambios sin guardar
 
-// 7.1 Memoria RAM temporal
-let lastStoppedTask = { name: "", duration: 0 }; 
+function renderReviewPrompt() {
+    const today = todayISO();
+    const isSunday = weekdayOf(today) === 'SUNDAY';
+    const reviewed = load('balance_weeks', {})[mondayOf(today)];
+    el('review-prompt').innerHTML = (isSunday && !reviewed)
+        ? `<div class="review-card" onclick="openWeeklyReview()">🗓️ <b>It's Sunday:</b> 1-minute weekly review ➔</div>`
+        : `<div style="text-align: right; margin-bottom: 15px;"><span style="font-size: 0.8rem; opacity: 0.6; cursor: pointer; text-decoration: underline;" onclick="openWeeklyReview()">🗓️ Weekly review</span></div>`;
+}
 
-// 7.2 Función: Cálculo de tiempo leyendo la pantalla (Reemplaza al cronómetro)
-function completeTask(btn) {
-    const taskItem = btn.closest('.sub-task-item');
-    const taskName = taskItem.querySelector('.task-name').innerText;
-    const taskTimeStr = taskItem.querySelector('.task-time').innerText;
+// El domingo se revisa la semana que termina; otro día, la semana pasada
+function openWeeklyReview() {
+    const today = todayISO();
+    reviewMonday = weekdayOf(today) === 'SUNDAY' ? mondayOf(today) : addDays(mondayOf(today), -7);
+    loadReviewDraft();
+    renderWeeklyReview();
+    openModal('review-modal');
+}
 
-    // Calculamos la duración leyendo la siguiente actividad
-    let durationInSeconds = 3600; // Por defecto le da 1 hora si es la última tarea del día
-    
-    const nextItem = taskItem.nextElementSibling;
-    if (nextItem && nextItem.classList.contains('sub-task-item')) {
-        const nextTimeStr = nextItem.querySelector('.task-time').innerText;
-        
-        // Convertimos las horas de texto (Ej. "10:30") a números para poder restarlas
-        const [h1, m1] = taskTimeStr.split(':').map(Number);
-        const [h2, m2] = nextTimeStr.split(':').map(Number);
-        
-        const diffMins = (h2 * 60 + m2) - (h1 * 60 + m1);
-        if (diffMins > 0) {
-            durationInSeconds = diffMins * 60;
+function changeReviewWeek(n) {
+    reviewMonday = addDays(reviewMonday, 7 * n);
+    loadReviewDraft();
+    renderWeeklyReview();
+}
+
+function loadReviewDraft() {
+    const daily = load('balance_daily', {});
+    const week = load('balance_weeks', {})[reviewMonday];
+    reviewDraft = { days: {}, saturation: week ? week.saturation : null };
+    for (let i = 0; i < 7; i++) {
+        const date = addDays(reviewMonday, i);
+        reviewDraft.days[date] = {
+            energy: daily[date] ? daily[date].energy : null,
+            mood: daily[date] ? daily[date].mood : null
+        };
+    }
+}
+
+function setReviewEnergy(date, level) {
+    const day = reviewDraft.days[date];
+    day.energy = day.energy === level ? null : level;
+    renderWeeklyReview();
+}
+function setReviewMood(date, mood) {
+    const day = reviewDraft.days[date];
+    day.mood = day.mood === mood ? null : mood;
+    renderWeeklyReview();
+}
+function setReviewSaturation(level) {
+    reviewDraft.saturation = reviewDraft.saturation === level ? null : level;
+    renderWeeklyReview();
+}
+
+function renderWeeklyReview() {
+    const today = todayISO();
+    el('review-week-label').innerText = `${shortDate(reviewMonday)} – ${shortDate(addDays(reviewMonday, 6))}`;
+
+    el('review-days').innerHTML = Object.keys(reviewDraft.days).map(date => {
+        const day = reviewDraft.days[date];
+        const future = date > today;
+        return `
+        <div class="review-row" style="${future ? 'opacity: 0.3; pointer-events: none;' : ''}">
+            <div class="review-day">${weekdayOf(date).slice(0, 3)}<br><small>${shortDate(date)}</small></div>
+            <div class="review-energy">
+                ${[1, 2, 3].map(lv => `<span class="text-toggle ${day.energy === lv ? 'active' : ''}" onclick="setReviewEnergy('${date}', ${lv})">${ENERGY_LABELS[lv]}</span>`).join('')}
+            </div>
+            <div class="review-mood">
+                ${MOODS.map(m => `<button class="mood-btn small ${day.mood === m ? 'active' : ''}" onclick="setReviewMood('${date}', '${m}')"><img src="assets/${m}.png" alt="${m}"></button>`).join('')}
+            </div>
+        </div>`;
+    }).join('');
+
+    el('review-saturation').innerHTML = [1, 2, 3].map(lv =>
+        `<span class="text-toggle ${reviewDraft.saturation === lv ? 'active' : ''}" onclick="setReviewSaturation(${lv})">${['', 'LOW', 'MEDIUM', 'HIGH'][lv]}</span>`
+    ).join('');
+
+    // Resumen automático de la agenda de esa semana
+    const week = entriesOfWeek(reviewMonday);
+    const flexNotDone = week.filter(e => e.kind === 'FLEX' && !e.done);
+    el('review-summary').innerHTML = week.length === 0
+        ? 'No activities were planned this week.'
+        : `Activities done: <b>${week.filter(e => e.done).length} of ${week.length}</b>` +
+          (flexNotDone.length ? `<br>FLEX not done: ${flexNotDone.map(e => esc(e.name)).join(', ')}` : '');
+}
+
+function saveWeeklyReview() {
+    const daily = load('balance_daily', {});
+    Object.keys(reviewDraft.days).forEach(date => {
+        const day = reviewDraft.days[date];
+        if (day.energy || day.mood) daily[date] = { energy: day.energy, mood: day.mood };
+        else delete daily[date];
+    });
+    save('balance_daily', daily);
+
+    const weeks = load('balance_weeks', {});
+    weeks[reviewMonday] = { saturation: reviewDraft.saturation, reviewedAt: nowLocal() };
+    save('balance_weeks', weeks);
+
+    closeModals();
+    renderHome();
+}
+
+/* =========================================
+   9. B-IA: SUGERENCIA PARA MAÑANA
+   Reglas simples (no es un modelo estadístico):
+   1. Estima la energía de mañana con el promedio de tu energía registrada
+      en la misma fase (o en general si hay pocos datos).
+   2. Si la energía esperada es baja, propone la versión mínima de tus FLEX
+      de costo alto o medio. Las FIXED nunca cambian.
+========================================= */
+let currentAISuggestion = []; // ids de actividades de mañana que pasarían a versión mínima
+
+function energyLogs() {
+    // Una "medición" = actividad hecha con energía registrada, + fase de ese día
+    return getAgenda()
+        .filter(e => e.done && e.energyLeft)
+        .map(e => Object.assign({}, e, { phase: cycleInfo(e.date).phase }));
+}
+
+function latestMood() {
+    const daily = load('balance_daily', {});
+    const today = todayISO();
+    for (let i = 0; i < 3; i++) {
+        const d = daily[addDays(today, -i)];
+        if (d && d.mood) return d.mood.toUpperCase();
+    }
+    return 'UNKNOWN';
+}
+
+function runPrediction() {
+    const today = todayISO();
+    const tomorrow = addDays(today, 1);
+    const phaseToday = cycleInfo(today).phase;
+    const phaseTomorrow = cycleInfo(tomorrow).phase;
+    const diagLower = (profileLabel(getProfile()) || '').toLowerCase();
+    const mood = latestMood();
+    const logs = energyLogs();
+
+    const todayLogs = logs.filter(l => l.date === today).sort((a, b) => (a.doneAt < b.doneAt ? -1 : 1));
+    const latestEnergyToday = todayLogs.length ? todayLogs[todayLogs.length - 1].energyLeft : null;
+
+    let energyText = '';
+    let focusList = '';
+    let isSopOverride = false;
+
+    // --- A. Ajuste para perfil SOP/PCOS: lo que reportas hoy pesa más que la fase ---
+    if (diagLower.includes('sop') || diagLower.includes('pcos')) {
+        if ((phaseToday === 'Menstrual phase' || phaseToday === 'Luteal phase') && mood === 'HAPPY' && latestEnergyToday === 3) {
+            isSopOverride = true;
+            energyText = "<span style='color: #27ae60;'><b>🚀 HIGH ENERGY OVERRIDE [PCOS profile]:</b></span> Your phase usually suggests rest, but what you report today (happy + high energy) says otherwise. Trust your data.";
+            focusList = `<li><b>Deep Work (🧠):</b> Use this clarity for your hardest task.</li><li><b>Sports (🏃🏽‍♀️):</b> Good day for a full workout.</li>`;
+        } else if ((phaseToday === 'Follicular phase' || phaseToday === 'Ovulatory phase') && (mood === 'SAD' || mood === 'ANGRY' || latestEnergyToday === 1)) {
+            isSopOverride = true;
+            energyText = "<span style='color: #c0392b;'><b>🛡️ PRESERVATION OVERRIDE [PCOS profile]:</b></span> Your phase usually brings more energy, but what you report today shows fatigue or stress.";
+            focusList = `<li><b>Rest (☕):</b> Drop heavy work if you can.</li><li><b>Admin (⚙️):</b> Keep to light, mechanical tasks.</li>`;
         }
     }
 
-    // Guardamos los datos para el historial
-    lastStoppedTask.name = taskName;
-    lastStoppedTask.duration = durationInSeconds;
+    // --- B. Texto general por fase (orientativo: cada persona es distinta) ---
+    if (!isSopOverride) {
+        if (phaseTomorrow === 'Menstrual phase') {
+            energyText = 'Many people have less energy in this phase. Plan lighter tasks and more rest if you feel it.';
+            focusList = `<li><b>Admin / Routine (⚙️):</b> Light tasks.</li><li><b>Rest (☕):</b> Protect your sleep.</li>`;
+        } else if (phaseTomorrow === 'Follicular phase' || phaseTomorrow === 'Ovulatory phase') {
+            energyText = 'Many people report more energy in this phase. A good window for demanding tasks, if your body agrees.';
+            focusList = `<li><b>Deep Work / Learning (🧠/📚):</b> Your hardest tasks.</li><li><b>Social (👥):</b> Meetings and brainstorming.</li>`;
+        } else if (phaseTomorrow === 'Luteal phase') {
+            energyText = 'Energy often drops toward the end of this phase. Favor detail work and closing tasks.';
+            focusList = `<li><b>Deep Work (🧠):</b> Detail-oriented work (editing, debugging).</li><li><b>Admin (⚙️):</b> Tie up loose ends.</li>`;
+        } else {
+            energyText = 'No cycle data for tomorrow. The suggestion uses only your logged energy.';
+            focusList = `<li>Log your period in <b>My Cycle</b> to add the cycle to the estimate.</li>`;
+        }
+    }
 
-    // Efecto visual para tachar la tarea terminada
-    taskItem.style.opacity = "0.4";
-    btn.style.backgroundColor = "var(--color-grafito)";
-    btn.style.color = "var(--color-lienzo)";
-    btn.innerText = "✔"; // Cambiamos el icono por si venía de una sugerencia de la IA
-    btn.disabled = true; // Desactiva el botón para que no lo presiones dos veces
+    // --- C. Energía esperada para mañana, desde tus registros ---
+    const samePhase = logs.filter(l => l.phase === phaseTomorrow);
+    let basis = samePhase.length >= 3 ? samePhase : logs;
+    let expected = 2; // sin datos: energía media
+    if (basis.length >= 3) expected = basis.reduce((s, l) => s + l.energyLeft, 0) / basis.length;
+    const basisText = basis.length >= 3
+        ? `Average energy left in ${basis === samePhase ? 'this phase' : 'all your logs'}: <b>${expected.toFixed(1)} / 3</b> (based on ${basis.length} activities).`
+        : `Not enough logs yet (${logs.length} of at least 3). Assuming medium energy.`;
 
-    // Lanzamos la pregunta de energía
-    document.getElementById('energy-modal').classList.add('active');
-    
-    saveAgendaState(); // Guarda la foto con la tarea tachada
+    // --- D. Tareas que te han dejado sin energía en esta fase (mínimo 3 registros) ---
+    let historicalWarning = '';
+    const byTask = {};
+    samePhase.forEach(l => { (byTask[l.name] = byTask[l.name] || []).push(l); });
+    Object.keys(byTask).forEach(name => {
+        const items = byTask[name];
+        const low = items.filter(l => l.energyLeft === 1).length;
+        if (items.length >= 3 && low / items.length >= 0.5) {
+            const avgMin = items.reduce((s, l) => s + l.duration, 0) / items.length;
+            const limit = Math.max(15, Math.round(avgMin / 2 / 5) * 5);
+            historicalWarning += `
+            <div class="insight-box">
+                <b>📊 From your data:</b> <i>"${esc(name)}"</i> left you with low energy in ${low} of ${items.length} times during the ${esc(phaseTomorrow)}.
+                <br><b>Idea:</b> use its minimum version, or keep it under <b>${limit} minutes</b>.
+            </div>`;
+        }
+    });
+
+    // --- E. Plan de mañana: tus actividades reales ---
+    const tomorrowEntries = getAgenda().filter(e => e.date === tomorrow).sort((a, b) => a.time.localeCompare(b.time));
+    currentAISuggestion = [];
+    let planHTML;
+    if (tomorrowEntries.length === 0) {
+        planHTML = `<p style="font-size: 0.85rem; opacity: 0.7;">Nothing planned for ${weekdayOf(tomorrow)} yet. Add activities in Weekly Planning.</p>`;
+    } else {
+        const lowDay = expected < 1.5 || (isSopOverride && energyText.includes('PRESERVATION'));
+        planHTML = tomorrowEntries.map(e => {
+            let note = '';
+            if (e.kind === 'FLEX' && lowDay && e.cost !== 'low') {
+                if (e.minVersion) { currentAISuggestion.push(e.id); note = ` → <b>↓ ${esc(e.minVersion)}</b>`; }
+                else note = ' → <i>consider moving it to another day</i>';
+            }
+            return `<li style="margin-bottom: 8px;"><b>${e.time}</b> – ${esc(e.name)} ${e.icon} <small style="opacity: 0.5;">(${e.kind})</small>${note}</li>`;
+        }).join('');
+        planHTML = `<ul style="list-style: none; padding: 0; margin: 0; font-size: 0.85rem; opacity: 0.85;">${planHTML}</ul>`;
+    }
+
+    el('ia-energy-prediction').innerHTML = `<p style="margin-top: 0;">${energyText}</p><p style="font-size: 0.85rem;">${basisText}</p>${historicalWarning}`;
+    el('ia-focus-prediction').innerHTML = focusList;
+    el('ia-plan').innerHTML = `
+        <div class="soft-card" style="border-style: dashed; margin-top: 20px;">
+            <p style="font-size: 0.75rem; font-weight: bold; color: #2980b9; margin: 0 0 10px 0; letter-spacing: 1px;">🔮 PLAN FOR ${weekdayOf(tomorrow)}</p>
+            ${planHTML}
+        </div>`;
+    el('apply-container').style.display = currentAISuggestion.length ? 'block' : 'none';
+    el('anova-results').style.display = 'block';
 }
 
-// 7.3 Función: Registro Final en Base de Datos (Log)
-// Se activa cuando eliges una carita/pila en el modal de energía
-function logEnergy(level) {
-    const currentPhase = localStorage.getItem('balance_current_phase') || 'Unknown';
-    const currentMood = localStorage.getItem('balance_current_mood') || 'UNKNOWN'; // Añadimos la lectura del humor
-    
-    // EL DATO MAESTRO: Ahora guardamos todas las variables para la IA
-    const newLog = {
-        taskName: lastStoppedTask.name,
-        durationSeconds: lastStoppedTask.duration,
-        energyLeft: level, 
-        phase: currentPhase,
-        mood: currentMood, // Inyectamos el humor al historial
-        date: new Date().toLocaleDateString()
-    };
-
-    let historyDB = JSON.parse(localStorage.getItem('balance_history_db')) || [];
-    historyDB.push(newLog);
-    localStorage.setItem('balance_history_db', JSON.stringify(historyDB));
-
-    closeModals(); 
-}
-
-/* =========================================
-   8. APLICAR AGENDA SUGERIDA (A MAÑANA)
-========================================= */
+// Aplica la sugerencia: las FLEX marcadas pasan a su versión mínima
 function applySuggestedLayout() {
-    const daysArr = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
-    const tomorrowName = daysArr[(new Date().getDay() + 1) % 7];
+    if (currentAISuggestion.length === 0) return;
+    const agenda = getAgenda();
+    agenda.forEach(e => { if (currentAISuggestion.includes(e.id)) e.useMin = true; });
+    saveAgenda(agenda);
 
-    const allDays = document.querySelectorAll('.task-day');
-    let targetDay = null;
-    
-    // Buscamos el bloque que corresponde a mañana
-    allDays.forEach(div => {
-        if (div.innerText === tomorrowName) targetDay = div.parentElement;
-    });
-
-    if (!targetDay) return alert("Please enable " + tomorrowName + " in your settings first.");
-
-    const container = targetDay.querySelector('.daily-tasks-container');
-    const addBtn = container.querySelector('.add-task-btn');
-
-    currentAISuggestion.forEach(task => {
-        const newTaskHTML = `
-            <div class="sub-task-item">
-                <div class="task-details" style="display: flex; align-items: center; gap: 5px;">
-                    <span class="task-icon">${task.icon}</span>
-                    <span class="task-time" contenteditable="true">${task.time}</span>
-                    <span class="task-name" contenteditable="true">${task.name}</span>
-                    <button class="task-type-btn" style="font-size: 0.6rem; padding: 2px 6px; border-radius: 4px; border: 1px dashed var(--color-grafito); background: transparent; color: var(--color-grafito);" onclick="toggleTaskType(this)">${task.type || 'FIXED'}</button>
-                </div>
-                <div class="timer-container-right">
-                    <button class="timer-play-btn" onclick="completeTask(this)">✔</button>
-                    <button class="delete-task-btn" onclick="deleteTask(this)">✖</button>
-                </div>
-            </div>
-        `;
-        addBtn.insertAdjacentHTML('beforebegin', newTaskHTML);
-    });
-
-    alert("Schedule applied to " + tomorrowName + "!");
-    
-    // Abre automáticamente el día de mañana para que veas el cambio
-    const dayHeader = targetDay.querySelector('.task-day');
-    if (!dayHeader.classList.contains('active')) toggleDay(dayHeader);
-    
-    saveAgendaState();
+    const tomorrow = addDays(todayISO(), 1);
+    alert(`Minimum versions applied to ${weekdayOf(tomorrow)}. You can switch each one back with "↓ min".`);
+    weekOffset = mondayOf(tomorrow) === mondayOf(todayISO()) ? 0 : 1;
+    openDays.add(tomorrow);
     goToScreen('home-screen');
 }
 
 /* =========================================
-   9. MEMORIA VISUAL DE LA AGENDA
+   10. MIS DATOS: EXPORTAR EN CSV
+   3 tablas, identificadas solo con el código anónimo (sin nombre ni email):
+   - activities: una fila por actividad planeada (hasta hoy)
+   - days:       una fila por día (energía, humor, ciclo, resumen de la agenda)
+   - profile:    una fila con los datos generales
 ========================================= */
-// Toma la "foto" de la pantalla principal y la guarda
-function saveAgendaState() {
-    const homeHtml = document.getElementById('home-screen').innerHTML;
-    localStorage.setItem('balance_saved_agenda', homeHtml);
+function csvCell(value) {
+    const text = value === null || value === undefined ? '' : String(value);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+function toCSV(header, rows) {
+    return [header, ...rows].map(row => row.map(csvCell).join(',')).join('\n') + '\n';
+}
+
+function buildActivitiesCSV() {
+    const code = getProfile().userCode;
+    const today = todayISO();
+    const rows = getAgenda()
+        .filter(e => e.date <= today)
+        .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
+        .map(e => {
+            const c = cycleInfo(e.date);
+            return [code, e.date, weekdayOf(e.date), e.time, e.duration, e.name, e.type, e.cost, e.kind,
+                e.useMin && e.minVersion ? 1 : 0, e.done ? 1 : 0, e.doneAt || '', e.energyLeft || '',
+                c.cycleDay || '', c.phase, c.source];
+        });
+    return toCSV(['user_code', 'date', 'weekday', 'time', 'duration_min', 'task', 'type', 'energy_cost', 'kind',
+        'used_min_version', 'done', 'done_at', 'energy_left', 'cycle_day', 'phase', 'phase_source'], rows);
+}
+
+function buildDaysCSV() {
+    const code = getProfile().userCode;
+    const today = todayISO();
+    const agenda = getAgenda();
+    const daily = load('balance_daily', {});
+    const weeks = load('balance_weeks', {});
+
+    // Desde el primer día con algún dato hasta hoy
+    const dates = agenda.map(e => e.date).concat(Object.keys(daily)).filter(d => d <= today).sort();
+    const rows = [];
+    if (dates.length) {
+        for (let d = dates[0]; d <= today; d = addDays(d, 1)) {
+            const c = cycleInfo(d);
+            const dayEntries = agenda.filter(e => e.date === d);
+            const done = dayEntries.filter(e => e.done);
+            const flex = dayEntries.filter(e => e.kind === 'FLEX');
+            const week = weeks[mondayOf(d)];
+            rows.push([code, d, weekdayOf(d), daily[d] ? daily[d].energy || '' : '', daily[d] ? daily[d].mood || '' : '',
+                week ? week.saturation || '' : '', c.cycleDay || '', c.phase, c.source, c.bleeding ? 1 : 0,
+                dayEntries.length, done.length, dayEntries.reduce((s, e) => s + e.duration, 0), done.reduce((s, e) => s + e.duration, 0),
+                flex.length, flex.filter(e => e.done).length]);
+        }
+    }
+    return toCSV(['user_code', 'date', 'weekday', 'day_energy', 'mood', 'week_saturation', 'cycle_day', 'phase', 'phase_source',
+        'period_day', 'tasks_planned', 'tasks_done', 'min_planned', 'min_done', 'flex_planned', 'flex_done'], rows);
+}
+
+function buildProfileCSV() {
+    const p = getProfile();
+    const periods = getPeriods();
+    return toCSV(['user_code', 'is_regular', 'diagnosis', 'age', 'stress_tolerance', 'avg_cycle_length', 'periods_logged',
+        'registered_on', 'exported_at', 'app_version'],
+        [[p.userCode, p.isRegular ? 1 : 0, p.diagnosis, p.age, p.stressTolerance, avgCycleLength(periods), periods.length,
+            p.createdAt, nowLocal(), APP_VERSION]]);
+}
+
+function exportTables() {
+    return { activities: buildActivitiesCSV(), days: buildDaysCSV(), profile: buildProfileCSV() };
+}
+
+function openExport() {
+    const p = getProfile();
+    const agenda = getAgenda();
+    el('export-info').innerHTML = `
+        Your anonymous code: <b>${esc(p.userCode)}</b><br>
+        Activities logged as done: <b>${agenda.filter(e => e.done).length}</b> ·
+        Days reviewed: <b>${Object.keys(load('balance_daily', {})).length}</b> ·
+        Periods: <b>${getPeriods().length}</b><br>
+        <span style="opacity: 0.6;">Your name and email are never included.</span>`;
+    // "Compartir archivos" solo aparece si el celular lo permite
+    const canShareFiles = !!(navigator.canShare && window.File) &&
+        navigator.canShare({ files: [new File(['x'], 'x.csv', { type: 'text/csv' })] });
+    el('share-container').style.display = canShareFiles ? 'block' : 'none';
+    el('export-text').value = '';
+    openModal('export-modal');
+}
+
+async function shareDataFiles() {
+    const code = getProfile().userCode;
+    const tables = exportTables();
+    const files = Object.keys(tables).map(name =>
+        new File([tables[name]], `balance_${code}_${name}_${todayISO()}.csv`, { type: 'text/csv' }));
+    try {
+        await navigator.share({ files: files, title: 'Balance data ' + code, text: 'Balance data ' + code });
+    } catch (e) {
+        if (e.name !== 'AbortError') alert('Sharing did not work on this phone. Use the COPY buttons instead.');
+    }
+}
+
+function copyCSV(name) {
+    const text = exportTables()[name];
+    const box = el('export-text');
+    box.value = text;
+    const done = () => alert(`Copied the ${name} table. Paste it in WhatsApp or an email.`);
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, () => fallbackCopy(box, done));
+    } else {
+        fallbackCopy(box, done);
+    }
+}
+
+// Plan B: selecciona el texto del cuadro para copiarlo a mano si hace falta
+function fallbackCopy(box, done) {
+    box.focus();
+    box.select();
+    try {
+        if (document.execCommand('copy')) return done();
+    } catch (e) { /* sigue abajo */ }
+    alert('Select the text in the box and copy it manually.');
 }

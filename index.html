@@ -1,9 +1,14 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Balance - Prototype</title>
+    <title>Balance</title>
+    <!-- PWA: permite instalar la app desde Chrome ("Instalar app") -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#f3efe2">
+    <link rel="icon" href="assets/icon-192.png">
+    <link rel="apple-touch-icon" href="assets/icon-192.png">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/style.css">
 </head>
@@ -11,9 +16,10 @@
 
 <div class="app-container">
 
+    <!-- ========== BIENVENIDA ========== -->
     <div id="welcome-screen" class="screen active">
         <div class="hero-logo-container">
-            <img src="assets/logo.png" alt="Balance Logo" class="logo-main" onerror="this.src='https://via.placeholder.com/250x250?text=Logo'">
+            <img src="assets/logo.png" alt="Balance Logo" class="logo-main">
         </div>
         <div class="welcome-text-container">
             <h2 class="welcome-title">WELCOME!</h2>
@@ -24,25 +30,27 @@
         </div>
     </div>
 
+    <!-- ========== LOG IN ========== -->
     <div id="login-screen" class="screen">
         <button class="back-btn" onclick="goToScreen('welcome-screen')">← Back</button>
         <h2 class="section-title">Log in</h2>
-        <div class="form-group"><label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">USER NAME</label><br><input type="text" id="login-name" placeholder="e.g. user123"></div>
-        <div class="form-group"><label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">EMAIL</label><br><input type="email" id="login-email" placeholder="username@gmail.com"></div>
+        <div class="form-group"><label class="form-label">USER NAME</label><br><input type="text" id="login-name" placeholder="e.g. user123"></div>
+        <div class="form-group"><label class="form-label">EMAIL</label><br><input type="email" id="login-email" placeholder="username@gmail.com"></div>
         <div style="text-align: center; margin-top: 30px;"><button class="menu-link" onclick="loginUser()">ENTER</button></div>
     </div>
 
+    <!-- ========== REGISTRO ========== -->
     <div id="register-screen" class="screen">
         <button class="back-btn" onclick="goToScreen('welcome-screen')">← Back</button>
         <h2 class="section-title">REGISTER</h2>
-        
-        <div class="form-group"><label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">USER NAME</label><br><input type="text" id="reg-name" placeholder="e.g. user123"></div>
-        <div class="form-group"><label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">EMAIL</label><br><input type="email" id="reg-email" placeholder="username@gmail.com"></div>
-        <div class="form-group"><label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">AGE</label><br><input type="number" id="reg-age" style="width: 40%; text-align: center;"></div>
-        
+
+        <div class="form-group"><label class="form-label">USER NAME</label><br><input type="text" id="reg-name" placeholder="e.g. user123"></div>
+        <div class="form-group"><label class="form-label">EMAIL</label><br><input type="email" id="reg-email" placeholder="username@gmail.com"></div>
+        <div class="form-group"><label class="form-label">AGE</label><br><input type="number" id="reg-age" style="width: 40%; text-align: center;"></div>
+
         <div class="form-group">
-            <label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">IS YOUR CYCLE REGULAR?</label><br>
-            <span style="font-size: 0.8rem; opacity: 0.6; display: block; margin-bottom: 10px;">(~28 days)</span>
+            <label class="form-label">IS YOUR CYCLE REGULAR?</label><br>
+            <span style="font-size: 0.8rem; opacity: 0.6; display: block; margin-bottom: 10px;">(about the same length every month)</span>
             <div style="display: flex; justify-content: center; gap: 30px;">
                 <span class="text-toggle" id="btn-reg-yes" onclick="setRegularity(true)">YES</span>
                 <span class="text-toggle" id="btn-reg-no" onclick="setRegularity(false)">NO</span>
@@ -50,145 +58,176 @@
         </div>
 
         <div class="form-group" id="sop-question" style="display: none;">
-            <label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">UNDERLYING DIAGNOSIS?</label><br>
-            <input type="text" id="reg-dx" placeholder="e.g. SOP" style="width: 80%; text-align: center;">
+            <label class="form-label">UNDERLYING DIAGNOSIS? (optional)</label><br>
+            <input type="text" id="reg-dx" placeholder="e.g. PCOS" style="width: 80%; text-align: center;">
         </div>
 
         <div class="form-group" style="width: 80%; margin: 20px auto;">
-            <label style="font-size: 0.9rem; font-weight: bold; opacity: 0.7;">STRESS TOLERANCE (1-5)</label><br>
+            <label class="form-label">STRESS TOLERANCE (1-5)</label><br>
             <input type="range" id="reg-stress" min="1" max="5" value="3" style="width: 100%;">
         </div>
+
+        <!-- Consentimiento: qué se guarda y qué se puede compartir -->
+        <div class="consent-box">
+            <label style="display: flex; gap: 10px; align-items: flex-start;">
+                <input type="checkbox" id="reg-consent" style="margin-top: 4px;">
+                <span>I understand that my data stays on this phone. I can choose to send an anonymous copy (a code instead of my name, no email) to the creator of Balance for analysis. Nothing is sent automatically.</span>
+            </label>
+        </div>
+
         <div style="text-align: center;"><button class="menu-link" onclick="saveProfile()">SAVE PROFILE</button></div>
     </div>
 
+    <!-- ========== HOME ========== -->
     <div id="home-screen" class="screen">
-        <div class="header-home" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <div class="header-home">
             <div style="display: flex; align-items: center;">
-                <img src="assets/logo.png" style="width: 40px; margin-right: 10px;">
-                <h3 id="home-username" style="letter-spacing: 3px; font-weight: 600; margin: 0; font-size: 1.1rem; text-transform: uppercase;">DANIELA</h3>
+                <img src="assets/logo.png" style="width: 40px; margin-right: 10px;" alt="">
+                <h3 id="home-username" style="letter-spacing: 3px; font-weight: 600; margin: 0; font-size: 1.1rem; text-transform: uppercase;"></h3>
             </div>
-            <button onclick="logoutUser()" style="background: transparent; border: 1px solid var(--color-grafito); border-radius: 10px; padding: 5px 10px; font-weight: bold; cursor: pointer; opacity: 0.8;">LOG OUT</button>
-        </div> 
+            <div style="display: flex; gap: 8px;">
+                <button class="small-outline-btn" onclick="openExport()">MY DATA</button>
+                <button class="small-outline-btn" onclick="logoutUser()">LOG OUT</button>
+            </div>
+        </div>
+
+        <!-- Aviso de revisión semanal (se resalta los domingos) -->
+        <div id="review-prompt"></div>
+
+        <!-- Selector de semana -->
+        <div class="week-nav">
+            <button onclick="changeWeek(-1)" aria-label="Previous week">‹</button>
+            <div style="text-align: center;">
+                <div id="week-label" style="font-weight: 800; letter-spacing: 2px;"></div>
+                <div id="week-range" style="font-size: 0.8rem; opacity: 0.6;"></div>
+            </div>
+            <button onclick="changeWeek(1)" aria-label="Next week">›</button>
+        </div>
 
         <div class="section-title-home">RESULTS</div>
-        <div class="progress-bar-container"><div class="progress-fill"></div></div>
-        <p style="font-size: 0.8rem; opacity: 0.7; margin-bottom: 35px;">Deep work: 32h | Sports: 8h | Social: 6h</p>
+        <div class="progress-bar-container"><div class="progress-fill" id="progress-fill"></div></div>
+        <p id="results-text" style="font-size: 0.8rem; opacity: 0.7; margin: 5px 0 2px 0;"></p>
+        <p id="results-types" style="font-size: 0.8rem; opacity: 0.7; margin: 0 0 30px 0;"></p>
 
         <div style="display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid var(--color-grafito); margin-bottom: 10px;">
             <div class="section-title-home" style="border: none; margin: 0; padding: 0;">WEEKLY PLANNING</div>
-            <span style="font-size: 0.8rem; font-weight: bold; cursor: pointer; opacity: 0.6;" onclick="document.getElementById('days-modal').classList.add('active')">⚙️ Setup Days</span>
+            <span style="font-size: 0.8rem; font-weight: bold; cursor: pointer; opacity: 0.6;" onclick="openModal('days-modal')">⚙️ Setup Days</span>
         </div>
-        
-        <ul class="task-list" id="agenda-list">
-        </ul>
+        <div style="text-align: right;">
+            <span style="font-size: 0.8rem; cursor: pointer; opacity: 0.6; text-decoration: underline;" onclick="copyPreviousWeek()">Copy last week's activities</span>
+        </div>
+
+        <ul class="task-list" id="agenda-list"></ul>
     </div>
 
+    <!-- ========== MI CICLO ========== -->
     <div id="cycle-screen" class="screen">
         <div style="text-align: center; margin-bottom: 30px;">
-            <img src="assets/cycle.png" style="width: 60px; opacity: 0.8; margin-bottom: 10px;">
+            <img src="assets/cycle.png" style="width: 60px; opacity: 0.8; margin-bottom: 10px;" alt="">
             <h2 class="section-title" style="margin-bottom: 5px; font-size: 1.5rem;">My Cycle</h2>
-            <div style="border: 1px solid rgba(74,74,74,0.3); padding: 5px 15px; border-radius: 20px; display: inline-block; font-size: 0.9rem; font-weight: bold; opacity: 0.8;"><span id="current-phase-display">Menstrual phase</span></div>
+            <div class="phase-pill"><span id="current-phase-display">Not set</span></div>
         </div>
 
-        <div style="background: rgba(74,74,74,0.03); border: 1px solid rgba(74,74,74,0.1); border-radius: 15px; padding: 20px; text-align: left; margin-bottom: 30px;">
-            <p style="margin: 0 0 10px 0; font-weight: bold; opacity: 0.8;">Daily Summary:</p>
+        <div class="soft-card">
+            <p style="margin: 0 0 10px 0; font-weight: bold; opacity: 0.8;">Summary:</p>
             <ul style="margin: 0; padding-left: 20px; opacity: 0.7; font-size: 0.9rem; line-height: 1.6;">
-                <li>Profile: <span id="summary-diagnosis" style="font-weight: bold;">Loading...</span></li>
-                <li>Current Phase: <span id="summary-phase" style="font-weight: bold;">Not set</span></li>
-                <li>Today's Mood: <span id="summary-mood" style="font-weight: bold;">Not registered</span></li>
+                <li>Profile: <span id="summary-diagnosis" style="font-weight: bold;"></span></li>
+                <li>Cycle day: <span id="summary-cycle-day" style="font-weight: bold;"></span></li>
+                <li>Current phase: <span id="summary-phase" style="font-weight: bold;"></span></li>
+                <li>Average cycle length: <span id="summary-cycle-length" style="font-weight: bold;"></span></li>
             </ul>
+            <p style="font-size: 0.75rem; opacity: 0.5; margin: 12px 0 0 0;">The phase is an estimate from your logged periods. Your energy and mood are logged in the Sunday weekly review (Home).</p>
         </div>
 
-        <div style="text-align: left; margin-bottom: 40px;">
-            <p style="margin: 0 0 15px 0; font-weight: bold; opacity: 0.8; font-size: 1rem;">Emotional mood:</p>
-            <div style="display: flex; justify-content: space-around;">
-                <button class="mood-btn" onclick="logMood('angry', this)"><img src="assets/angry.png"></button>
-                <button class="mood-btn" onclick="logMood('sad', this)"><img src="assets/sad.png"></button>
-                <button class="mood-btn" onclick="logMood('serious', this)"><img src="assets/serious.png"></button>
-                <button class="mood-btn" onclick="logMood('happy', this)"><img src="assets/happy.png"></button>
-            </div>
+        <div style="text-align: center; margin-bottom: 25px;">
+            <button class="menu-link" onclick="openCycleModal()">+ LOG PERIOD / OPTIONS</button>
         </div>
 
-        <div style="text-align: center;"><span style="font-weight: bold; opacity: 0.6; cursor: pointer; text-decoration: underline;" onclick="document.getElementById('cycle-options-modal').classList.add('active')">MENU OPTIONS</span></div>
+        <p style="margin: 0 0 10px 0; font-weight: bold; opacity: 0.8;">Logged periods:</p>
+        <div id="period-list"></div>
     </div>
 
+    <!-- ========== B-IA ========== -->
     <div id="ai-screen" class="screen">
-         
-        <div style="text-align: center; margin-bottom: 20px;"><img src="assets/logo.png" style="width: 50px; opacity: 0.8;"></div>
+        <div style="text-align: center; margin-bottom: 20px;"><img src="assets/logo.png" style="width: 50px; opacity: 0.8;" alt=""></div>
         <div style="text-align: center; margin-bottom: 25px;">
             <h2 class="section-title" style="margin-bottom: 5px; font-size: 1.3rem; letter-spacing: 1px;">B-IA ENGINE</h2>
-            <p style="font-size: 0.8rem; opacity: 0.5; font-style: italic;">"The first month is for tracking trends; predictions will be reliable starting from the second month of use."</p>
+            <p style="font-size: 0.8rem; opacity: 0.5; font-style: italic;">"Rule-based suggestions from your own logs. With few logs they are rough; they improve as your history grows."</p>
         </div>
-        
+
         <div style="margin-bottom: 30px; display: flex; justify-content: center; gap: 20px; font-size: 0.85rem; opacity: 0.6;">
             <span>🧬 <b id="ia-profile-data">...</b></span><span>🌙 <b id="ia-phase-data">...</b></span>
         </div>
-        
+
         <div style="text-align: center; margin-bottom: 30px;">
-            <button class="menu-link" style="font-size: 1rem; color: var(--color-grafito);" onclick="runANOVAPrediction()">GET STRATEGY FOR NEXT DAY</button>
+            <button class="menu-link" style="font-size: 1rem; color: var(--color-grafito);" onclick="runPrediction()">GET STRATEGY FOR NEXT DAY</button>
         </div>
-        
+
         <div id="anova-results" style="display: none; padding: 10px 5px;">
-            <p style="font-weight: bold; font-size: 1rem; border-bottom: 1px solid rgba(74,74,74,0.1); padding-bottom: 10px;">Advice for your next days:</p>
+            <p style="font-weight: bold; font-size: 1rem; border-bottom: 1px solid rgba(74,74,74,0.1); padding-bottom: 10px;">Advice for tomorrow:</p>
             <p style="font-size: 0.75rem; font-weight: bold; opacity: 0.4;">ESTIMATED ENERGY</p>
-            <p id="ia-energy-prediction" style="font-size: 0.95rem; opacity: 0.8; margin-bottom: 20px;"></p>
-            
+            <div id="ia-energy-prediction" style="font-size: 0.95rem; opacity: 0.8; margin-bottom: 20px;"></div>
+
             <p style="font-size: 0.75rem; font-weight: bold; opacity: 0.4;">SUGGESTED FOCUS</p>
-            <ul id="ia-focus-prediction" style="padding-left: 18px; font-size: 0.95rem; opacity: 0.8; margin-bottom: 30px;"></ul>
-            
-            <div style="text-align: center;">
-                <button class="menu-link" style="border: 1px dashed var(--color-grafito); padding: 10px; border-radius: 10px;" onclick="applySuggestedLayout()">
-    APPLY TO MY AGENDA ➔
-</button>
+            <ul id="ia-focus-prediction" style="padding-left: 18px; font-size: 0.95rem; opacity: 0.8; margin-bottom: 10px;"></ul>
+            <div id="ia-plan"></div>
+
+            <div style="text-align: center; margin-top: 25px;" id="apply-container">
+                <button class="menu-link" style="border: 1px dashed var(--color-grafito); padding: 10px; border-radius: 10px;" onclick="applySuggestedLayout()">APPLY TO MY AGENDA ➔</button>
             </div>
         </div>
     </div>
 
+    <!-- ========== BANCO DE TAREAS ========== -->
     <div id="tasks-screen" class="screen">
         <h2 class="section-title">TASK BANK</h2>
-        <p style="font-size: 0.8rem; opacity: 0.6;">Your saved activities</p>
-        <button class="add-task-btn" onclick="document.getElementById('create-modal').classList.add('active')" style="border-style: solid;">+ Create New Task Type</button>
+        <p style="font-size: 0.8rem; opacity: 0.6;">Your saved activities. Tap one to edit it.</p>
+        <button class="add-task-btn" onclick="openTaskEditor(null)" style="border-style: solid;">+ Create New Task Type</button>
         <div id="database-list" style="margin-top: 10px;"></div>
     </div>
 
+    <!-- ========== BARRA INFERIOR ========== -->
     <div class="bottom-nav">
-        <img src="assets/home.png" class="nav-icon" onclick="goToScreen('home-screen')">
-        <img src="assets/cycle.png" class="nav-icon" onclick="goToScreen('cycle-screen')">
-        <img src="assets/tasks.png" class="nav-icon" onclick="goToScreen('tasks-screen')">
-        <img src="assets/B-IA.png" class="nav-icon" onclick="goToScreen('ai-screen')">
+        <img src="assets/home.png" class="nav-icon" data-screen="home-screen" onclick="goToScreen('home-screen')" alt="Home">
+        <img src="assets/cycle.png" class="nav-icon" data-screen="cycle-screen" onclick="goToScreen('cycle-screen')" alt="My cycle">
+        <img src="assets/tasks.png" class="nav-icon" data-screen="tasks-screen" onclick="goToScreen('tasks-screen')" alt="Task bank">
+        <img src="assets/B-IA.png" class="nav-icon" data-screen="ai-screen" onclick="goToScreen('ai-screen')" alt="B-IA">
     </div>
 
+    <!-- ========== MODAL: DÍAS LABORALES ========== -->
     <div id="days-modal" class="modal-overlay">
-        <div class="modal-content" style="background: var(--color-lienzo); padding: 20px; border-radius: 20px; width: 85%;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 1px solid rgba(74,74,74,0.1); padding-bottom: 10px; margin-bottom: 20px;">
-                <h3 style="margin:0; font-size:1.1rem;">Select Work Days</h3>
-                <span onclick="closeModals()" style="font-size:1.2rem; cursor:pointer; opacity:0.5;">✖</span>
+        <div class="modal-content modal-card">
+            <div class="modal-header">
+                <h3>Select Work Days</h3>
+                <span onclick="closeModals()" class="modal-close">✖</span>
             </div>
             <div style="text-align: left; display: flex; flex-direction: column; gap: 10px;" id="days-checkboxes">
-                <label><input type="checkbox" value="SUNDAY" class="day-cb"> Sunday</label>
                 <label><input type="checkbox" value="MONDAY" class="day-cb"> Monday</label>
                 <label><input type="checkbox" value="TUESDAY" class="day-cb"> Tuesday</label>
                 <label><input type="checkbox" value="WEDNESDAY" class="day-cb"> Wednesday</label>
                 <label><input type="checkbox" value="THURSDAY" class="day-cb"> Thursday</label>
                 <label><input type="checkbox" value="FRIDAY" class="day-cb"> Friday</label>
                 <label><input type="checkbox" value="SATURDAY" class="day-cb"> Saturday</label>
+                <label><input type="checkbox" value="SUNDAY" class="day-cb"> Sunday</label>
             </div>
-            <button class="menu-link" style="margin-top: 25px; font-weight: bold;" onclick="saveActiveDays()">SAVE DAYS</button>
+            <p style="font-size: 0.75rem; opacity: 0.5; text-align: left;">A day that already has activities is always shown.</p>
+            <button class="menu-link" style="margin-top: 15px; font-weight: bold;" onclick="saveActiveDays()">SAVE DAYS</button>
         </div>
     </div>
-    
+
+    <!-- ========== MODAL: PERIODO ========== -->
     <div id="cycle-options-modal" class="modal-overlay">
-        <div class="modal-content" style="background: var(--color-lienzo); padding: 20px; border-radius: 20px; width: 85%;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 1px solid rgba(74,74,74,0.1); padding-bottom: 10px; margin-bottom: 20px;">
-                <h3 style="margin:0; font-size:1.1rem;">Register of period</h3>
-                <span onclick="closeModals()" style="font-size:1.2rem; cursor:pointer; opacity:0.5;">✖</span>
+        <div class="modal-content modal-card">
+            <div class="modal-header">
+                <h3>Register of period</h3>
+                <span onclick="closeModals()" class="modal-close">✖</span>
             </div>
-            
-            <div class="form-group" style="text-align: left;"><label style="font-size: 0.85rem; font-weight: bold; opacity: 0.7;">Start day</label><input type="date" id="period-start-date" style="width: 100%; margin-top: 5px;"></div>
-            <div class="form-group" style="text-align: left; margin-top: 15px;"><label style="font-size: 0.85rem; font-weight: bold; opacity: 0.7;">End day (Optional)</label><input type="date" id="period-end-date" style="width: 100%; margin-top: 5px;"></div>
+            <div class="form-group" style="text-align: left;"><label class="form-label">Start day</label><input type="date" id="period-start-date" style="width: 100%; margin-top: 5px;"></div>
+            <div class="form-group" style="text-align: left; margin-top: 15px;"><label class="form-label">End day (Optional)</label><input type="date" id="period-end-date" style="width: 100%; margin-top: 5px;"></div>
+            <p style="font-size: 0.75rem; opacity: 0.5; text-align: left; margin-top: 0;">You can also log past periods: they improve the estimate of your cycle length. Logging the same start day again updates its end day.</p>
             <hr style="border: 0; border-top: 1px dashed rgba(74,74,74,0.3); margin: 20px 0;">
             <div class="form-group" style="text-align: left;">
-                <label style="font-size: 0.85rem; font-weight: bold; opacity: 0.7;">Irregular? Override manually:</label>
+                <label class="form-label">Not sure the estimate is right? Set the phase manually:</label>
                 <select id="manual-phase-select" style="width: 100%; font-size: 1rem; margin-top: 5px; padding: 5px; background: transparent; border: none; border-bottom: 2px solid var(--color-grafito);">
                     <option value="">-- Let app calculate --</option>
                     <option value="Menstrual phase">🩸 Menstrual phase</option>
@@ -196,48 +235,103 @@
                     <option value="Ovulatory phase">✨ Ovulatory phase</option>
                     <option value="Luteal phase">🍂 Luteal phase</option>
                 </select>
+                <p style="font-size: 0.75rem; opacity: 0.5; margin: 5px 0 0 0;">A manual phase stays until you log your next period.</p>
             </div>
-            <button class="menu-link" style="margin-top: 25px; font-weight: bold;" onclick="saveCycleData()">SAVE & UPDATE</button>
+            <button class="menu-link" style="margin-top: 15px; font-weight: bold;" onclick="saveCycleData()">SAVE & UPDATE</button>
         </div>
     </div>
 
+    <!-- ========== MODAL: ENERGÍA AL TERMINAR UNA ACTIVIDAD ========== -->
     <div id="energy-modal" class="modal-overlay">
         <div class="modal-content">
-            <p style="font-weight: 700; margin-bottom: 30px; opacity: 0.8; letter-spacing: 1px;">CURRENT ENERGY LEVEL</p>
+            <p style="font-weight: 700; margin-bottom: 30px; opacity: 0.8; letter-spacing: 1px;">ENERGY LEFT AFTER THIS ACTIVITY</p>
             <div class="battery-options">
-                <div class="battery-btn" onclick="logEnergy(1)"><img src="assets/low_battery.png" alt="Low"><br><span style="font-size:0.8rem;">Low</span></div>
-                <div class="battery-btn" onclick="logEnergy(2)"><img src="assets/medium_battery.png" alt="Med"><br><span style="font-size:0.8rem;">Med</span></div>
-                <div class="battery-btn" onclick="logEnergy(3)"><img src="assets/full_battery.png" alt="High"><br><span style="font-size:0.8rem;">High</span></div>
+                <div class="battery-btn" onclick="logEnergy(1)"><img src="assets/low_battery.png" alt="Low"><span style="font-size:0.8rem;">Low</span></div>
+                <div class="battery-btn" onclick="logEnergy(2)"><img src="assets/medium_battery.png" alt="Med"><span style="font-size:0.8rem;">Med</span></div>
+                <div class="battery-btn" onclick="logEnergy(3)"><img src="assets/full_battery.png" alt="High"><span style="font-size:0.8rem;">High</span></div>
             </div>
+            <p style="margin-top: 35px;"><span style="font-size: 0.85rem; opacity: 0.5; text-decoration: underline; cursor: pointer;" onclick="logEnergy(null)">Skip (mark as done without rating)</span></p>
         </div>
     </div>
 
+    <!-- ========== MODAL: ELEGIR TAREA PARA UN DÍA ========== -->
     <div id="selector-modal" class="modal-overlay">
-        <div class="modal-content" style="background: var(--color-lienzo); padding: 20px; border-radius: 20px; width: 85%;">
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(74,74,74,0.2); padding-bottom:10px;">
-                <h3 style="margin:0; font-size:1.1rem;">Select Task</h3>
-                <span onclick="closeModals()" style="font-size:1.2rem; cursor:pointer; opacity:0.5;">✖</span>
+        <div class="modal-content modal-card">
+            <div class="modal-header">
+                <h3>Select Task</h3>
+                <span onclick="closeModals()" class="modal-close">✖</span>
             </div>
             <div id="selector-list" class="modal-body-scroll"></div>
         </div>
     </div>
 
+    <!-- ========== MODAL: CREAR / EDITAR TIPO DE TAREA ========== -->
     <div id="create-modal" class="modal-overlay">
-        <div class="modal-content" style="background: var(--color-lienzo); padding: 20px; border-radius: 20px; width: 85%;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 20px;">
-                <h3 style="margin:0; font-size:1.1rem;">New Task Type</h3>
-                <span onclick="closeModals()" style="font-size:1.2rem; cursor:pointer; opacity:0.5;">✖</span>
+        <div class="modal-content modal-card">
+            <div class="modal-header">
+                <h3 id="create-modal-title">New Task Type</h3>
+                <span onclick="closeModals()" class="modal-close">✖</span>
             </div>
             <input type="text" id="new-db-task-name" placeholder="Task Name (e.g. Write Paper)" style="width: 100%; font-size: 1.1rem; margin-bottom: 20px; text-align: left; padding-left: 5px;">
+            <div style="text-align: left; margin-bottom: 15px;">
+                <p class="form-label" style="margin-bottom: 10px;">TYPE</p>
+                <div id="type-buttons"></div>
+            </div>
+            <div style="text-align: left; margin-bottom: 15px;">
+                <p class="form-label" style="margin-bottom: 10px;">ENERGY COST</p>
+                <div style="display: flex; gap: 25px;">
+                    <span class="text-toggle cost-toggle" data-cost="low" onclick="selectNewTaskCost('low')">LOW</span>
+                    <span class="text-toggle cost-toggle" data-cost="medium" onclick="selectNewTaskCost('medium')">MEDIUM</span>
+                    <span class="text-toggle cost-toggle" data-cost="high" onclick="selectNewTaskCost('high')">HIGH</span>
+                </div>
+            </div>
             <div style="text-align: left; margin-bottom: 20px;">
-                <p style="font-weight: bold; font-size: 0.8rem; opacity: 0.7; margin-bottom: 10px;">CATEGORY</p>
-                <button class="menu-link cat-select-btn" onclick="selectNewTaskCategory(this, '🧠', 'Deep Work')" style="width: 100%; text-align: left;">🧠 Deep Work</button>
-                <button class="menu-link cat-select-btn" onclick="selectNewTaskCategory(this, '🏃🏽‍♀️', 'Sports & Movement')" style="width: 100%; text-align: left; opacity:0.5;">🏃🏽‍♀️ Sports & Movement</button>
-                <button class="menu-link cat-select-btn" onclick="selectNewTaskCategory(this, '🎨', 'Creative / Recreative')" style="width: 100%; text-align: left; opacity:0.5;">🎨 Creative / Recreative</button>
-                <button class="menu-link cat-select-btn" onclick="selectNewTaskCategory(this, '☕', 'Social / Rest')" style="width: 100%; text-align: left; opacity:0.5;">☕ Social / Rest</button>
-                <button class="menu-link cat-select-btn" onclick="selectNewTaskCategory(this, '⚙️', 'Admin / Routine')" style="width: 100%; text-align: left; opacity:0.5;">⚙️ Admin / Routine</button>
+                <p class="form-label" style="margin-bottom: 5px;">MINIMUM VERSION (optional)</p>
+                <input type="text" id="new-db-task-min" placeholder="For low-energy days, e.g. 25 min: reread notes" style="width: 100%; font-size: 0.95rem; text-align: left; padding-left: 5px;">
             </div>
             <button class="menu-link" style="font-weight: bold;" onclick="saveNewTask()">SAVE TO BANK</button>
+        </div>
+    </div>
+
+    <!-- ========== MODAL: REVISIÓN SEMANAL (DOMINGO) ========== -->
+    <div id="review-modal" class="modal-overlay">
+        <div class="modal-content modal-card" style="max-height: 88vh !important;">
+            <div class="modal-header">
+                <h3>Weekly review</h3>
+                <span onclick="closeModals()" class="modal-close">✖</span>
+            </div>
+            <div class="week-nav" style="margin: 0 0 10px 0;">
+                <button onclick="changeReviewWeek(-1)" aria-label="Previous week">‹</button>
+                <div id="review-week-label" style="font-weight: 700; font-size: 0.9rem;"></div>
+                <button onclick="changeReviewWeek(1)" aria-label="Next week">›</button>
+            </div>
+            <p style="font-size: 0.8rem; opacity: 0.6; text-align: left; margin: 0 0 10px 0;">For each day: your general energy and your mood. Tap again to clear.</p>
+            <div id="review-days"></div>
+            <p class="form-label" style="text-align: left; margin: 20px 0 10px 0;">HOW SATURATED DID YOU END THIS WEEK?</p>
+            <div style="display: flex; gap: 25px; justify-content: center;" id="review-saturation"></div>
+            <div id="review-summary" style="font-size: 0.8rem; opacity: 0.7; text-align: left; margin-top: 20px;"></div>
+            <button class="menu-link" style="margin-top: 20px; font-weight: bold;" onclick="saveWeeklyReview()">SAVE REVIEW</button>
+        </div>
+    </div>
+
+    <!-- ========== MODAL: MIS DATOS (EXPORTAR) ========== -->
+    <div id="export-modal" class="modal-overlay">
+        <div class="modal-content modal-card">
+            <div class="modal-header">
+                <h3>My data</h3>
+                <span onclick="closeModals()" class="modal-close">✖</span>
+            </div>
+            <div id="export-info" style="text-align: left; font-size: 0.85rem; opacity: 0.8; line-height: 1.5;"></div>
+            <div id="share-container" style="margin: 20px 0 10px 0;">
+                <button class="menu-link" style="font-weight: bold;" onclick="shareDataFiles()">SHARE MY DATA (3 files)</button>
+            </div>
+            <p style="font-size: 0.75rem; opacity: 0.5; margin: 10px 0;">If sharing does not work, copy each table and paste it in WhatsApp or an email:</p>
+            <div style="display: flex; flex-direction: column; gap: 8px; align-items: center;">
+                <button class="small-outline-btn" onclick="copyCSV('activities')">COPY ACTIVITIES</button>
+                <button class="small-outline-btn" onclick="copyCSV('days')">COPY DAYS</button>
+                <button class="small-outline-btn" onclick="copyCSV('profile')">COPY PROFILE</button>
+            </div>
+            <textarea id="export-text" readonly style="width: 100%; height: 110px; margin-top: 15px; font-size: 0.7rem; background: transparent; border: 1px solid rgba(74,74,74,0.3); border-radius: 8px; color: var(--color-grafito);"></textarea>
         </div>
     </div>
 

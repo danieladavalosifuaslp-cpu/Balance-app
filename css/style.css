@@ -240,7 +240,7 @@ input[type="range"] {
     margin: 5px 0; 
     overflow: hidden; 
 }
-.progress-fill { background-color: var(--color-grafito); height: 100%; width: 84%; }
+.progress-fill { background-color: var(--color-grafito); height: 100%; width: 0%; transition: width 0.4s ease; }
 
 /* =========================================
    8. SISTEMA ACORDEÓN DE TAREAS
@@ -273,7 +273,7 @@ input[type="range"] {
     width: 100%; 
 }
 .daily-tasks-container.expanded { 
-    max-height: 1000px; /* Suficiente para que no corte, pero la app entera hace el scroll */
+    max-height: 6000px; /* Suficiente para que no corte, pero la app entera hace el scroll */
 }
 
 .task-details { 
@@ -380,4 +380,98 @@ input[type="range"] {
     font-weight: 700;
     font-size: 1.05rem;
     color: var(--color-grafito);
+}
+/* =========================================
+   12. v2: PIEZAS NUEVAS (agenda por fechas, revisión semanal, mis datos)
+========================================= */
+.form-label { font-size: 0.85rem; font-weight: bold; opacity: 0.7; }
+
+.small-outline-btn {
+    background: transparent; border: 1px solid var(--color-grafito); border-radius: 10px;
+    padding: 5px 10px; font-weight: bold; cursor: pointer; opacity: 0.8;
+    color: var(--color-grafito); font-family: 'Nunito', sans-serif; font-size: 0.75rem;
+}
+
+.consent-box {
+    font-size: 0.8rem; opacity: 0.8; text-align: left; line-height: 1.4;
+    border: 1px solid rgba(74,74,74,0.2); border-radius: 12px; padding: 12px; margin: 10px 0 25px 0;
+}
+
+.soft-card {
+    background: rgba(74,74,74,0.03); border: 1px solid rgba(74,74,74,0.1);
+    border-radius: 15px; padding: 20px; text-align: left; margin-bottom: 30px;
+}
+.phase-pill {
+    border: 1px solid rgba(74,74,74,0.3); padding: 5px 15px; border-radius: 20px;
+    display: inline-block; font-size: 0.9rem; font-weight: bold; opacity: 0.8;
+}
+
+/* Modales con fondo */
+.modal-card { background: var(--color-lienzo); padding: 20px; border-radius: 20px; width: 88%; box-sizing: border-box; }
+.modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    border-bottom: 1px solid rgba(74,74,74,0.15); padding-bottom: 10px; margin-bottom: 20px;
+}
+.modal-header h3 { margin: 0; font-size: 1.1rem; }
+.modal-close { font-size: 1.2rem; cursor: pointer; opacity: 0.5; padding: 5px; }
+
+/* Selector de semana */
+.week-nav { display: flex; justify-content: space-between; align-items: center; margin: 5px 0 20px 0; }
+.week-nav button {
+    background: transparent; border: none; font-size: 1.8rem; color: var(--color-grafito);
+    cursor: pointer; padding: 0 15px; opacity: 0.6;
+}
+
+.review-card {
+    border: 1px dashed var(--color-grafito); border-radius: 12px; padding: 12px;
+    font-size: 0.9rem; cursor: pointer; margin-bottom: 20px;
+}
+
+/* Actividad de la agenda: 2 renglones */
+.sub-task-item { border-bottom: 1px dashed rgba(74,74,74,0.4); padding: 8px 0; }
+.entry-line1 { display: flex; align-items: center; gap: 8px; }
+.entry-line2 { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.entry-sub { font-size: 0.7rem; opacity: 0.5; margin: 2px 0 0 0; }
+.entry-time {
+    border: none; border-bottom: 1px solid rgba(74,74,74,0.4); background: transparent;
+    font-family: 'Nunito', sans-serif; font-size: 0.95rem; font-weight: 700; color: var(--color-grafito); width: 80px;
+}
+.entry-duration {
+    border: 1px solid rgba(74,74,74,0.3); border-radius: 4px; background: transparent;
+    font-family: 'Nunito', sans-serif; font-size: 0.75rem; color: var(--color-grafito); padding: 3px;
+}
+.task-name { font-weight: 600; }
+.task-type-btn, .min-btn {
+    font-size: 0.65rem; padding: 4px 7px; border-radius: 4px; cursor: pointer;
+    border: 1px dashed var(--color-grafito); background: transparent; color: var(--color-grafito);
+    font-family: 'Nunito', sans-serif; font-weight: 700;
+}
+.task-type-btn.flex { background: rgba(41,128,185,0.1); color: #2980b9; border: 1px solid #2980b9; }
+.min-btn { opacity: 0.5; }
+.min-btn.on { opacity: 1; border-style: solid; }
+.entry-energy { font-size: 0.7rem; opacity: 0.6; }
+
+/* ✔ vacío = pendiente; ✔ relleno = hecha */
+.sub-task-item .timer-play-btn { background: transparent; color: var(--color-grafito); border: 1.5px solid var(--color-grafito); }
+.sub-task-item.done .timer-play-btn { background: var(--color-grafito); color: var(--color-lienzo); }
+.sub-task-item.done .entry-line1, .sub-task-item.done .entry-sub { opacity: 0.4; }
+
+/* Revisión semanal */
+.review-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 8px 0; border-bottom: 1px solid rgba(74,74,74,0.1);
+}
+.review-day { font-weight: 800; font-size: 0.8rem; width: 48px; text-align: left; }
+.review-day small { font-weight: 400; opacity: 0.6; }
+.review-energy { display: flex; gap: 8px; }
+.review-energy .text-toggle { font-size: 0.75rem; }
+.review-energy .text-toggle.active { transform: scale(1.1); }
+.review-mood { display: flex; gap: 2px; }
+.mood-btn.small { width: 30px; height: 30px; }
+
+.library-cat { font-size: 0.7rem; opacity: 0.5; }
+
+.insight-box {
+    background: rgba(192, 57, 43, 0.08); border-left: 3px solid #c0392b;
+    padding: 10px; margin-top: 15px; font-size: 0.85rem;
 }
